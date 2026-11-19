@@ -100,6 +100,31 @@ for case in iter_dataset_cases(
 - 任务包导出时只包含该任务实际引用的附件；重复附件可按 SHA-256 去重，但引用关系需保留。
 - 文件读取使用流或受限缓存；不因并发数等于 100 就把 100 份大文件全部复制到内存。
 
+### 3.1 当前 AssetStore 基础能力
+
+`aiperf.assets.AssetStore` 提供底层文件对象存储，不等于完整 Asset 管理服务或 DatasetVersion。调用方把已打开的二进制流传入 `store()`，必须逐次提供非负整数 `max_bytes`；设为 0 时只接受空文件：
+
+```python
+from pathlib import Path
+
+from aiperf.assets import AssetStore
+from aiperf.config import AppPaths
+
+store = AssetStore(AppPaths.from_root(Path(r"D:\aiperf-data")).assets)
+with Path(r"D:\datasets\image.png").open("rb") as source:
+    asset = store.store(source, filename="image.png", max_bytes=20 * 1024 * 1024)
+
+store.verify(asset)
+with store.open(asset, verify_integrity=False) as source:
+    first_chunk = source.read(64 * 1024)
+```
+
+示例中的根目录和 20 MiB 限值只是调用示意，不是平台默认值。`store()` 不拥有调用方的源文件句柄；它按固定大小块流式读入 `.staging`，同步计算字节数和 SHA-256。超限或读取失败会清理暂存文件并返回安全错误；校验成功后以内容哈希作为对象 ID，存到 `sha256/<前两位>/<完整哈希>`。同内容并发写入通过原子 no-clobber 提交共用一个对象；发现已有对象时重新验证其内容，不覆盖损坏对象。临时文件与对象目录位于同一资产根下，避免跨卷提交。
+
+`AssetRecord` 包含哈希 ID、大小、清理后的展示名和相对 `storage_ref`，由 `store()` 返回；当前没有持久化元数据索引、来源/版本关联、媒体类型检测或引用计数。展示文件名只保留 basename 并过滤路径分隔符、控制字符和平台禁用字符，不参与存储路径构造。`open()` 默认完整校验 SHA-256 后将句柄复位到文件开头；压测前应先对运行需要的资产调用 `verify()`，执行热路径可在明确完成该预检后使用 `open(..., verify_integrity=False)`，只做存储路径与大小检查，避免每个请求都重复扫描大文件。对象写入后应被视为不可变；文件系统或管理员可能造成的外部篡改由 `verify()` 检出。
+
+原子提交优先使用同一文件系统内的硬链接。若 Windows 文件系统不支持该方式，会回退到 Windows 的原子改名语义；Linux/其它 POSIX 文件系统需支持硬链接，否则写入会安全失败。当前只在本机 Windows 验证。总容量、文件数量、MIME 嗅探、持久化元数据/来源、Asset 与 DatasetVersion 的关联、引用生命周期、删除和暂存区恢复策略仍未实现或待确认；这里的 `max_bytes` 只约束一次写入，不是全局配额。
+
 ## 4. 请求定义
 
 建议一个 RequestSpec 可以是单个 HTTP 请求，也可以由有序 Step 列表组成。
