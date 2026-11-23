@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from aiperf.engine.models import RequestResult, RequestStatus, RunStatus
+from aiperf.engine.models import RequestErrorCode, RequestResult, RequestStatus, RunStatus
 from aiperf.engine.runner import FixedConcurrencyRunner
 from aiperf.models.execution import ExecutionConfig
 
@@ -48,11 +48,12 @@ class FixedConcurrencyRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary.failed_count, 1)
         failed = next(result for result in results if result.index == 2)
         self.assertEqual(failed.status, RequestStatus.FAILED)
-        self.assertEqual(failed.error_code, "ENGINE_OPERATION_ERROR")
+        self.assertEqual(failed.error_code, RequestErrorCode.ENGINE_INTERNAL_ERROR)
 
     async def test_completed_business_failure_counts_as_failed_not_success(self) -> None:
         async def operation(index: int) -> RequestResult:
-            return RequestResult(index, RequestStatus.COMPLETED, 1.0, index != 1)
+            error_code = None if index == 1 else RequestErrorCode.VALIDATION_FAILURE
+            return RequestResult(index, RequestStatus.COMPLETED, 1.0, index == 1, error_code=error_code)
 
         summary, _ = await FixedConcurrencyRunner(make_config(2, 1)).run(operation)
 

@@ -14,7 +14,7 @@
 | `concurrency` | 整数 1..100 | 最大同时在途逻辑事务数；服务端再次校验 |
 | `request_timeout_seconds` | 正数，上限待确认 | 单个 HTTP 尝试的整体期限 |
 | `connect_timeout_seconds` | 正数且不大于总超时 | 建连期限，便于区分连接故障 |
-| `warmup_count` | 非负整数，建议默认 0 | 可选预热事务；单独统计且不计正式结果 |
+| `warmup_count` | 首期必须为 0 | 预热尚未实现；非零值在配置校验阶段拒绝，避免静默忽略 |
 | `dataset_mode` | `sequential` / `cycle` / `random_seeded` | 数据行选择方式；随机模式记录种子 |
 | `retry_policy` | 建议仅 `none` 为首期 | 自动重试会改变请求负载和统计口径 |
 | `max_response_bytes` | 正整数，需配置 | 超过时停止缓存正文；不应停止读取策略未知，待确认 |
@@ -128,6 +128,8 @@ created → validating → queued → running → finalizing → completed
 | `ENGINE_INTERNAL_ERROR` | 未预期引擎异常 | 可能为 null |
 
 错误中可存脱敏后的短说明、稳定错误码和可安全复现的上下文；不得保存 Authorization、Cookie、Token 或完整秘密响应。
+
+结果模型约定：HTTP 不合格或业务校验失败的事务仍是 `completed`，必须带 `error_code`（如 `HTTP_STATUS_FAILURE`、`VALIDATION_FAILURE`），`HTTP_STATUS_FAILURE` 还必须带实际 `http_status`。传输/引擎级失败记为 `failed`，取消记为 `cancelled`；非 `completed` 结果不得标记 `success`。成功结果不得携带 `error_code`。
 
 ## 9. 取消、重试与资源回收
 

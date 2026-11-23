@@ -4,7 +4,13 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from time import monotonic
 
-from aiperf.engine.models import RequestResult, RequestStatus, RunStatus, RunSummary
+from aiperf.engine.models import (
+    RequestErrorCode,
+    RequestResult,
+    RequestStatus,
+    RunStatus,
+    RunSummary,
+)
 from aiperf.models.execution import ExecutionConfig
 
 Operation = Callable[[int], Awaitable[RequestResult]]
@@ -89,7 +95,7 @@ class FixedConcurrencyRunner:
                 status=RequestStatus.CANCELLED,
                 duration_ms=(monotonic() - started) * 1000,
                 success=False,
-                error_code="CANCELLED",
+                error_code=RequestErrorCode.CANCELLED,
             )
         except Exception:
             return RequestResult(
@@ -97,7 +103,7 @@ class FixedConcurrencyRunner:
                 status=RequestStatus.FAILED,
                 duration_ms=(monotonic() - started) * 1000,
                 success=False,
-                error_code="ENGINE_OPERATION_ERROR",
+                error_code=RequestErrorCode.ENGINE_INTERNAL_ERROR,
             )
 
         if result.index != index:
@@ -106,6 +112,6 @@ class FixedConcurrencyRunner:
                 status=RequestStatus.FAILED,
                 duration_ms=(monotonic() - started) * 1000,
                 success=False,
-                error_code="ENGINE_RESULT_INDEX_ERROR",
+                error_code=RequestErrorCode.ENGINE_INTERNAL_ERROR,
             )
         return result

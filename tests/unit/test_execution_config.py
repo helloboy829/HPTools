@@ -40,6 +40,10 @@ class ExecutionConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ExecutionConfig(1, 1, 1.0, 2.0, warmup_count=-1)
 
+    def test_rejects_positive_warmup_until_the_engine_implements_it(self) -> None:
+        with self.assertRaises(ValueError):
+            ExecutionConfig(10, 1, 1.0, 2.0, warmup_count=1)
+
     def test_is_immutable(self) -> None:
         config = ExecutionConfig(1, 1, 1.0, 2.0)
         with self.assertRaises((AttributeError, TypeError)):

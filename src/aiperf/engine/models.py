@@ -20,13 +20,31 @@ class RequestStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+class RequestErrorCode(str, Enum):
+    """Stable error categories shared by request results and reports."""
+
+    DNS_ERROR = "DNS_ERROR"
+    CONNECT_ERROR = "CONNECT_ERROR"
+    TLS_ERROR = "TLS_ERROR"
+    CONNECT_TIMEOUT = "CONNECT_TIMEOUT"
+    REQUEST_TIMEOUT = "REQUEST_TIMEOUT"
+    CONNECTION_RESET = "CONNECTION_RESET"
+    HTTP_STATUS_FAILURE = "HTTP_STATUS_FAILURE"
+    VALIDATION_FAILURE = "VALIDATION_FAILURE"
+    REQUEST_BUILD_ERROR = "REQUEST_BUILD_ERROR"
+    PACKAGE_VALIDATION_ERROR = "PACKAGE_VALIDATION_ERROR"
+    CANCELLED = "CANCELLED"
+    ENGINE_INTERNAL_ERROR = "ENGINE_INTERNAL_ERROR"
+
+
 @dataclass(frozen=True, slots=True)
 class RequestResult:
     index: int
     status: RequestStatus
     duration_ms: float
     success: bool
-    error_code: str | None = None
+    error_code: RequestErrorCode | str | None = None
+    http_status: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.index) is not int or self.index < 1:
@@ -35,10 +53,33 @@ class RequestResult:
             raise ValueError("request duration must be a number")
         if not isfinite(self.duration_ms) or self.duration_ms < 0:
             raise ValueError("request duration must be finite and not negative")
-        if self.status is RequestStatus.COMPLETED and self.error_code is not None:
-            raise ValueError("completed request cannot have an error code")
-        if self.status is not RequestStatus.COMPLETED and self.success:
-            raise ValueError("non-completed request cannot be successful")
+        if not isinstance(self.status, RequestStatus):
+            raise ValueError("request status must be a RequestStatus")
+        if type(self.success) is not bool:
+            raise ValueError("success must be a boolean")
+        if self.error_code is not None and (
+            not isinstance(self.error_code, str) or not self.error_code.strip()
+        ):
+            raise ValueError("error code must be a nonempty string")
+        if self.http_status is not None:
+            if isinstance(self.http_status, bool) or not isinstance(self.http_status, int):
+                raise ValueError("http status must be an integer")
+            if not 100 <= self.http_status <= 599:
+                raise ValueError("http status must be between 100 and 599")
+
+        if self.status is RequestStatus.COMPLETED:
+            if self.success and self.error_code is not None:
+                raise ValueError("successful request cannot have an error code")
+            if not self.success and self.error_code is None:
+                raise ValueError("completed failure requires an error code")
+        else:
+            if self.success:
+                raise ValueError("non-completed request cannot be successful")
+            if self.error_code is None:
+                raise ValueError("non-completed request requires an error code")
+
+        if self.error_code == RequestErrorCode.HTTP_STATUS_FAILURE and self.http_status is None:
+            raise ValueError("HTTP_STATUS_FAILURE requires an http status")
 
 
 @dataclass(frozen=True, slots=True)

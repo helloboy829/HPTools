@@ -1,7 +1,13 @@
 import unittest
 from math import inf, nan
 
-from aiperf.engine.models import RequestResult, RequestStatus, RunStatus, RunSummary
+from aiperf.engine.models import (
+    RequestErrorCode,
+    RequestResult,
+    RequestStatus,
+    RunStatus,
+    RunSummary,
+)
 
 
 class EngineModelTests(unittest.TestCase):
@@ -20,6 +26,65 @@ class EngineModelTests(unittest.TestCase):
             with self.subTest(duration=duration):
                 with self.assertRaises(ValueError):
                     RequestResult(1, RequestStatus.COMPLETED, duration, True)
+
+    def test_completed_failure_requires_an_error_code(self) -> None:
+        with self.assertRaises(ValueError):
+            RequestResult(1, RequestStatus.COMPLETED, 1.0, False)
+
+        result = RequestResult(
+            1,
+            RequestStatus.COMPLETED,
+            1.0,
+            False,
+            error_code=RequestErrorCode.HTTP_STATUS_FAILURE,
+            http_status=500,
+        )
+
+        self.assertEqual(result.error_code, "HTTP_STATUS_FAILURE")
+        self.assertEqual(result.http_status, 500)
+
+    def test_successful_result_rejects_an_error_code(self) -> None:
+        with self.assertRaises(ValueError):
+            RequestResult(
+                1,
+                RequestStatus.COMPLETED,
+                1.0,
+                True,
+                error_code=RequestErrorCode.VALIDATION_FAILURE,
+            )
+
+    def test_non_completed_result_requires_an_error_code(self) -> None:
+        for status in (RequestStatus.FAILED, RequestStatus.CANCELLED):
+            with self.subTest(status=status):
+                with self.assertRaises(ValueError):
+                    RequestResult(1, status, 1.0, False)
+
+    def test_validates_http_status(self) -> None:
+        for http_status in (99, 600, True, "200"):
+            with self.subTest(http_status=http_status):
+                with self.assertRaises(ValueError):
+                    RequestResult(
+                        1,
+                        RequestStatus.COMPLETED,
+                        1.0,
+                        True,
+                        http_status=http_status,  # type: ignore[arg-type]
+                    )
+
+        self.assertEqual(
+            RequestResult(1, RequestStatus.COMPLETED, 1.0, True, http_status=200).http_status,
+            200,
+        )
+
+    def test_http_status_failure_requires_an_http_status(self) -> None:
+        with self.assertRaises(ValueError):
+            RequestResult(
+                1,
+                RequestStatus.COMPLETED,
+                1.0,
+                False,
+                error_code=RequestErrorCode.HTTP_STATUS_FAILURE,
+            )
 
     def test_run_summary_accepts_consistent_terminal_counts(self) -> None:
         summary = RunSummary(

@@ -26,6 +26,8 @@ class ExecutionConfig:
             raise ValueError("concurrency must be between 1 and 100")
         if self.warmup_count < 0:
             raise ValueError("warmup_count must not be negative")
+        if self.warmup_count > 0:
+            raise ValueError("warmup_count is not implemented; it must be 0 in this engine version")
 
         for field_name in ("connect_timeout_seconds", "request_timeout_seconds"):
             value = getattr(self, field_name)
