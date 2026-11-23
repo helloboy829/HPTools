@@ -93,3 +93,40 @@
 - [x] Document the implemented CSV/JSON/JSONL Reader boundary, path behavior, type preservation, memory behavior, and exclusions without marking unconfirmed business choices as approved; clarify the D:\work_2026 evidence categories and stable-vs-variable project patterns in document 11.
 - [x] Update the document index range in the root README to include document 11.
 - [x] Run the full unit suite, `python -m pip wheel --no-deps --no-build-isolation`, `git diff --check`, and source scans confirming no third-party dependencies, HTTP calls, or unsafe path joins were introduced.
+
+### Task 5: Add bounded source preview
+
+**Files:**
+- Modify: `src/aiperf/datasets/models.py`
+- Modify: `src/aiperf/datasets/reader.py`
+- Modify: `src/aiperf/datasets/__init__.py`
+- Test: `tests/unit/test_dataset_preview.py`
+- Modify: `docs/04_DATASET_AND_REQUESTS.md`
+- Modify: `docs/09_ROADMAP_AND_ACCEPTANCE.md`
+- Modify: `docs/11_REAL_PROJECT_PATTERN_ANALYSIS.md`
+
+**Interface:** `preview_dataset(source, format, *, sample_limit, dataset_root=None, options=...) -> DatasetPreview`; `sample_limit` is positive, preview retains at most N cases, validates one lookahead case, and reports field facts only from the first N raw source records. `total_count` and `source_sha256` remain `None`.
+
+- [x] Add bounded sample, raw top-level type/presence/null observations, exact `has_more`, CSV header-only behavior, safe lookahead diagnostics, sample-limit validation, and source-handle closure tests.
+- [x] Implement private raw-record observation shared with the existing streaming reader; do not infer source facts from normalized `DatasetCase` values.
+- [x] Export public preview models/API and document its evidence limits, attachment behavior, and remaining M3 gaps.
+- [x] Run targeted and full unit suites, compile check, wheel build, and diff checks.
+
+### Task 6: Add explicit JSON Pointer field mapping
+
+**Files:**
+- Modify: `src/aiperf/datasets/models.py`
+- Modify: `src/aiperf/datasets/reader.py`
+- Modify: `src/aiperf/datasets/__init__.py`
+- Test: `tests/unit/test_dataset_mapping.py`
+- Modify: `docs/04_DATASET_AND_REQUESTS.md`
+- Modify: `docs/09_ROADMAP_AND_ACCEPTANCE.md`
+- Modify: `docs/11_REAL_PROJECT_PATTERN_ANALYSIS.md`
+
+**Interface:** `DatasetMapping(source_format, fields, unmapped_policy=REJECT)`, `DatasetFieldMapping(source_pointer, target_pointer, required=True)`, and `UnmappedFieldPolicy`; mappings are passed to `iter_dataset_cases(..., mapping=...)` and `preview_dataset(..., mapping=...)`.
+
+- [x] Add strict RFC 6901 pointer parsing, case-field/`values` target validation, and duplicate source/target rejection.
+- [x] Implement projection in the shared streaming reader; distinguish required-missing from explicit null; reject unmapped leaves by default; report unmapped paths in preview.
+- [x] Add safe `DatasetMappingError` diagnostics, CSV literal-header enforcement, canonical array indices, and mapped `case_id` validation.
+- [x] Align preview model invariants (member types, full sample for `has_more`, literal empty JSON property names) and update specification documents.
+- [x] Run the full unit suite and document-only consistency checks.

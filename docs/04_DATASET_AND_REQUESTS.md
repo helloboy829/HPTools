@@ -58,7 +58,7 @@ ComponentRegistrySource(id, source_sha256, source_format, mapping_version)
 
 ### 2.3 当前 Reader v1 实现边界
 
-`aiperf.datasets` 当前提供独立的可执行用例读取器，技术实现支持 CSV、JSON 数组和 JSONL；它只负责把源记录转换为有序 `DatasetCase` 并给出导入诊断，不负责组件清单导入、Asset 落盘/去重、字段映射界面、请求构建、执行或效果评估。XLSX/XLS 用例工作簿解析仍待确认，不因 Excel 可作为 HTTP 附件而默认启用。
+`aiperf.datasets` 当前提供独立的可执行用例读取器和有限样本预览，技术实现支持 CSV、JSON 数组和 JSONL；它只负责把源记录转换为有序 `DatasetCase`、给出导入诊断并报告样本事实，不负责组件清单导入、Asset 落盘/去重、字段映射界面、请求构建、执行或效果评估。XLSX/XLS 用例工作簿解析仍待确认，不因 Excel 可作为 HTTP 附件而默认启用。
 
 - 调用方必须显式传入绝对源路径和 `DatasetFormat`；附件校验时还要显式传绝对 `dataset_root`。
 - CSV 使用 UTF-8/UTF-8 BOM 和首行表头。`case_id`、`component_id`、`scenario_id`、`payload`、`expected`、`source`、`metadata`、`asset_refs` 和 `input_paths` 列映射到同名用例字段；其它列（包括名为 `values` 的列）保持为 `values` 中的字符串。字段名为空或重复、数据行列数不匹配均会报错。单元格保持原始字符串，`001`、`false`、空单元格及看起来像 JSON 的文本不会被自动转型或反序列化。
@@ -67,6 +67,47 @@ ComponentRegistrySource(id, source_sha256, source_format, mapping_version)
 - 缺少 `case_id`、JSON null ID 或 CSV 空 ID 时，读取器按源顺序生成 `row-000001` 等 ID；显式重复 ID、JSON 空白 ID 会给出可定位错误。重复 ID 检测需要在导入期间保存已见 ID 集合，因此额外内存随用例数量增加；正文记录仍逐条产出。
 - 空 CSV/JSONL 行默认报错；只有显式设置 `DatasetReaderOptions(skip_blank_rows=True)` 才跳过。跳过空行不增加用例 ordinal。错误详情只含源文件名、行号、字段和固定原因，不回显数据值或附件路径。
 - `input_paths`、结构化 JSON/JSONL 的 `asset_refs[*].path` 和 `DatasetReaderOptions.attachment_fields` 指定的字段只用于路径安全检查；值保持原样，不会因此自动转成 Asset。null、空字符串和空数组表示没有本地路径；非空路径必须是数据集根目录下存在的普通文件；拒绝绝对路径、盘符/UNC 路径、`..` 穿越、缺失文件和解析到根目录之外的符号链接。已管理的 `asset_id` 不当成本地路径处理。CSV 的单元格一律作为字符串保留，不会把其中的 JSON 文本解析成 `asset_refs` 对象。
+
+### 2.4 有限样本预览
+
+`preview_dataset(source, format, sample_limit=N, ...)` 只读取前 N 条有效记录，并最多再读取一条记录来判断 `has_more`。这条 lookahead 记录必须经过与正式读取相同的格式、重复 ID、空行和附件路径校验，但不计入样本或字段统计；如果它有错误，预览会返回安全的 `DatasetImportError`。预览结束会关闭源文件，不保留打开的句柄。
+
+预览返回 `DatasetPreview`：
+
+- `sampled_cases` 按源顺序保存最多 N 个 `DatasetCase`；
+- `has_more` 表示是否成功读到第 N+1 条；
+- `fields` 按 CSV 表头或 JSON 记录首次出现顺序保存顶层 `DatasetFieldObservation`；
+- `total_count` 和 `source_sha256` 固定为 `None`，因此预览不等价于完整 DatasetVersion 校验。
+
+字段观察来自原始源记录，不从规范化后的 `DatasetCase` 反推。`present_count` 只统计实际出现的字段，`null_count` 只统计显式 JSON null；缺字段不计为 null。类型只报告样本中观察到的 `string`、`number`、`boolean`、`null`、`object` 或 `array`，按首次观察顺序去重；布尔值不视为数字。CSV 表头字段即使没有数据行也会出现在预览中，CSV 单元格始终报告为字符串，空字符串不会自动变成 null。
+
+预览可以验证声明的相对附件路径，但不会打开或读取附件内容，也不会自动创建 Asset。预览只适合确认样本结构和显式映射前的事实，不能据有限样本推断全文件 schema、必填性或业务字段语义。字段映射仍须由调用方提供明确的源路径和目标字段规则；禁止根据列名相似度或字符串内容自动猜测请求含义。
+
+### 2.5 显式字段映射
+
+`DatasetMapping` 按调用方给出的 JSON Pointer 把源记录投影为 `DatasetCase`，不根据列名或内容推断语义：
+
+```python
+from aiperf.datasets import DatasetFieldMapping, DatasetFormat, DatasetMapping
+
+mapping = DatasetMapping(
+    source_format=DatasetFormat.JSONL,
+    fields=(
+        DatasetFieldMapping("/case_id", "/case_id"),
+        DatasetFieldMapping("/row/text", "/values/prompt"),
+        DatasetFieldMapping("/row/extra", "/values/extra", required=False),
+    ),
+)
+```
+
+- `source_pointer` / `target_pointer` 使用 RFC 6901 JSON Pointer；`target_pointer` 只能指向用例元数据字段（`case_id`、`component_id`、`scenario_id`、`payload`、`expected`、`source`、`metadata`、`asset_refs`、`input_paths`）或 `values/<key>`。
+- `required=True` 时源字段缺失报错；显式 JSON null 属于"存在"的值，会原样保留。可选字段缺失时不写入 `values`。
+- `unmapped_policy` 默认 `REJECT`：任何未映射的源叶子字段都会报错；设为 `IGNORE` 时丢弃未映射字段。映射结果不会自动合并未映射字段。
+- CSV 映射只允许字面表头列（单段 Pointer），不会解析单元格内的 JSON 文本；数组索引必须是 ASCII 规范整数（`0`、`1`…，不接受 `01`、`-1`）。
+- 映射后的 `case_id` 必须是非空字符串，不会像未映射读取那样自动生成行 ID。
+- 映射错误 `DatasetMappingError` 定位到源文件、行、字段和目标，不回显数据值。
+- 预览在映射模式下额外报告样本内的未映射叶子路径 `unmapped_fields`。
+- 当前只有内存映射模型：映射版本的持久化、界面和 DatasetVersion 关联仍未实现。
 
 `DatasetCase` 是 frozen dataclass，可防止字段重绑定；其中用于保留原生 JSON 类型的 dict/list 是普通 Python 容器，仍可被调用方修改。创建 DatasetVersion/Run 快照时，后续服务必须进行独立序列化或复制，不能把该读取对象本身当作深度不可变快照。
 
@@ -77,7 +118,22 @@ CSV 和 JSONL 按行读取，JSON 数组按记录增量解码。每条记录及�
 ```python
 from pathlib import Path
 
-from aiperf.datasets import DatasetFormat, DatasetReaderOptions, iter_dataset_cases
+from aiperf.datasets import (
+    DatasetFormat,
+    DatasetReaderOptions,
+    iter_dataset_cases,
+    preview_dataset,
+)
+
+preview = preview_dataset(
+    Path(r"D:\datasets\cases.jsonl"),
+    DatasetFormat.JSONL,
+    sample_limit=50,
+    dataset_root=Path(r"D:\datasets"),
+    options=DatasetReaderOptions(attachment_fields=("document_path",)),
+)
+for field in preview.fields:
+    print(field.path, field.observed_types, field.present_count, field.null_count)
 
 for case in iter_dataset_cases(
     Path(r"D:\datasets\cases.jsonl"),
@@ -88,7 +144,7 @@ for case in iter_dataset_cases(
     print(case.ordinal, case.case_id, case.values)
 ```
 
-以上目录和字段仅作 API 用法示意，不是产品默认路径或固定业务 schema。
+以上目录、样本上限和字段仅作 API 用法示意，不是产品默认值或固定业务 schema。`sample_limit` 必须是大于零的整数；预览限制的是保留和统计的样本数，且只额外消费一条记录用于 lookahead。
 
 ## 3. 文件管理与安全
 

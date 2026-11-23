@@ -3,12 +3,24 @@
 import csv
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field as dataclass_field
+from itertools import islice
 from math import isfinite
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TextIO
 
-from aiperf.datasets.models import DatasetCase, DatasetFormat, DatasetReaderOptions
+from aiperf.datasets.models import (
+    DatasetCase,
+    DatasetFieldMapping,
+    DatasetFieldObservation,
+    DatasetFormat,
+    DatasetMapping,
+    DatasetPreview,
+    DatasetReaderOptions,
+    UnmappedFieldPolicy,
+    parse_json_pointer,
+)
 from aiperf.errors import AIperfError
 
 
@@ -31,6 +43,13 @@ _CSV_METADATA_FIELDS = _CASE_METADATA_FIELDS - {"values"}
 _JSON_CHUNK_SIZE = 64 * 1024
 
 
+@dataclass(slots=True)
+class _FieldStats:
+    observed_types: list[str] = dataclass_field(default_factory=list)
+    present_count: int = 0
+    null_count: int = 0
+
+
 class DatasetImportError(AIperfError):
     """Safe source-located dataset import failure."""
 
@@ -49,14 +68,167 @@ class DatasetImportError(AIperfError):
         super().__init__("DATASET_IMPORT_ERROR", "Dataset could not be imported", details)
 
 
+class DatasetMappingError(AIperfError):
+    """Safe source-located field mapping failure."""
+
+    def __init__(
+        self,
+        source: Path,
+        row: int | None,
+        field: str | None,
+        reason: str,
+        target: str | None = None,
+    ) -> None:
+        details: dict[str, object] = {"source": source.name, "reason": reason}
+        if row is not None:
+            details["row"] = row
+        if field is not None:
+            details["field"] = field
+        if target is not None:
+            details["target"] = target
+        super().__init__("DATASET_MAPPING_ERROR", "Dataset mapping failed", details)
+
+
 def iter_dataset_cases(
     source: Path,
     format: DatasetFormat,
     *,
     dataset_root: Path | None = None,
     options: DatasetReaderOptions = DatasetReaderOptions(),
+    mapping: DatasetMapping | None = None,
 ) -> Iterator[DatasetCase]:
     """Yield validated cases in source order without loading the whole dataset."""
+
+    yield from _iter_dataset_cases(
+        source,
+        format,
+        dataset_root=dataset_root,
+        options=options,
+        mapping=mapping,
+    )
+
+
+def preview_dataset(
+    source: Path,
+    format: DatasetFormat,
+    *,
+    sample_limit: int,
+    dataset_root: Path | None = None,
+    options: DatasetReaderOptions = DatasetReaderOptions(),
+    mapping: DatasetMapping | None = None,
+) -> DatasetPreview:
+    """Return a validated bounded sample and observations from source records."""
+
+    if isinstance(sample_limit, bool) or not isinstance(sample_limit, int) or sample_limit < 1:
+        raise ValueError("sample_limit must be a positive integer")
+
+    fields: dict[str, _FieldStats] = {}
+    field_order: list[str] = []
+    unmapped_field_order: list[str] = []
+    unmapped_field_set: set[str] = set()
+    observed_records = 0
+
+    def add_unmapped(paths: Iterator[str]) -> None:
+        for path in paths:
+            if path not in unmapped_field_set:
+                unmapped_field_set.add(path)
+                unmapped_field_order.append(path)
+
+    def ensure_field(path: str) -> _FieldStats:
+        if path not in fields:
+            fields[path] = _FieldStats()
+            field_order.append(path)
+        return fields[path]
+
+    def observe_header(header: tuple[str, ...]) -> None:
+        for path in header:
+            ensure_field(path)
+        if mapping is not None and mapping.source_format is DatasetFormat.CSV:
+            pointers = [parse_json_pointer(field.source_pointer) for field in mapping.fields]
+            if () not in pointers:
+                consumed = {segments[0] for segments in pointers if segments}
+                add_unmapped(
+                    f"/{_escape_pointer_segment(path)}" for path in header if path not in consumed
+                )
+
+    def observe_record(record: Mapping[str, object]) -> None:
+        nonlocal observed_records
+        if observed_records >= sample_limit:
+            return
+        observed_records += 1
+        if mapping is not None:
+            add_unmapped(iter(_unmapped_source_paths(record, mapping)))
+        for path, value in record.items():
+            stats = ensure_field(path)
+            stats.present_count += 1
+            value_type = _observed_value_type(value)
+            if value_type not in stats.observed_types:
+                stats.observed_types.append(value_type)
+            if value is None:
+                stats.null_count += 1
+
+    cases = _iter_dataset_cases(
+        source,
+        format,
+        dataset_root=dataset_root,
+        options=options,
+        mapping=mapping,
+        record_observer=observe_record,
+        csv_header_observer=observe_header,
+    )
+    try:
+        bounded_cases = list(islice(cases, sample_limit + 1))
+    finally:
+        cases.close()
+
+    has_more = len(bounded_cases) > sample_limit
+    sampled_cases = tuple(bounded_cases[:sample_limit])
+    observations = tuple(
+        DatasetFieldObservation(
+            path=path,
+            observed_types=tuple(fields[path].observed_types),
+            present_count=fields[path].present_count,
+            null_count=fields[path].null_count,
+        )
+        for path in field_order
+    )
+    return DatasetPreview(
+        source_format=format,
+        sample_limit=sample_limit,
+        sampled_cases=sampled_cases,
+        has_more=has_more,
+        fields=observations,
+        unmapped_fields=tuple(unmapped_field_order),
+    )
+
+
+def _observed_value_type(value: object) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, dict):
+        return "object"
+    if isinstance(value, list):
+        return "array"
+    raise TypeError("unsupported dataset value type")
+
+
+def _iter_dataset_cases(
+    source: Path,
+    format: DatasetFormat,
+    *,
+    dataset_root: Path | None = None,
+    options: DatasetReaderOptions = DatasetReaderOptions(),
+    mapping: DatasetMapping | None = None,
+    record_observer: Callable[[Mapping[str, object]], None] | None = None,
+    csv_header_observer: Callable[[tuple[str, ...]], None] | None = None,
+) -> Iterator[DatasetCase]:
+    """Internal reader with optional raw-record observation for preview."""
 
     if not isinstance(source, Path):
         raise TypeError("source must be a pathlib.Path")
@@ -67,15 +239,25 @@ def iter_dataset_cases(
     if not isinstance(options, DatasetReaderOptions):
         raise TypeError("options must be DatasetReaderOptions")
     root = _resolve_dataset_root(source, dataset_root) if dataset_root is not None else None
+    _validate_mapping(mapping, format)
     seen_ids: set[str] = set()
     try:
         with source.open("r", encoding="utf-8-sig", newline="") as handle:
             if format is DatasetFormat.CSV:
-                yield from _iter_csv(source, handle, root, options, seen_ids)
+                yield from _iter_csv(
+                    source,
+                    handle,
+                    root,
+                    options,
+                    seen_ids,
+                    record_observer,
+                    csv_header_observer,
+                    mapping,
+                )
             elif format is DatasetFormat.JSONL:
-                yield from _iter_jsonl(source, handle, root, options, seen_ids)
+                yield from _iter_jsonl(source, handle, root, options, seen_ids, record_observer, mapping)
             else:
-                yield from _iter_json_array(source, handle, root, options, seen_ids)
+                yield from _iter_json_array(source, handle, root, options, seen_ids, record_observer, mapping)
     except DatasetImportError:
         raise
     except (OSError, UnicodeError, csv.Error):
@@ -88,6 +270,9 @@ def _iter_csv(
     root: Path | None,
     options: DatasetReaderOptions,
     seen_ids: set[str],
+    record_observer: Callable[[Mapping[str, object]], None] | None,
+    csv_header_observer: Callable[[tuple[str, ...]], None] | None,
+    mapping: DatasetMapping | None,
 ) -> Iterator[DatasetCase]:
     reader = csv.reader(handle, strict=True)
     try:
@@ -103,6 +288,9 @@ def _iter_csv(
         raise DatasetImportError(source, reader.line_num or 1, None, "CSV header contains an empty field")
     if len(header) != len(set(header)):
         raise DatasetImportError(source, reader.line_num or 1, None, "CSV header contains duplicate fields")
+    _validate_csv_mapping_header(source, tuple(header), mapping)
+    if csv_header_observer is not None:
+        csv_header_observer(tuple(header))
 
     ordinal = 0
     while True:
@@ -122,7 +310,19 @@ def _iter_csv(
             raise DatasetImportError(source, line, None, "CSV row field count does not match the header")
         ordinal += 1
         record = dict(zip(header, row, strict=True))
-        yield _build_case(source, line, ordinal, record, root, options, seen_ids, structured=False)
+        if record_observer is not None:
+            record_observer(record)
+        record = _apply_mapping(source, line, record, mapping)
+        yield _build_case(
+            source,
+            line,
+            ordinal,
+            record,
+            root,
+            options,
+            seen_ids,
+            structured=mapping is not None,
+        )
 
 
 def _iter_jsonl(
@@ -131,6 +331,8 @@ def _iter_jsonl(
     root: Path | None,
     options: DatasetReaderOptions,
     seen_ids: set[str],
+    record_observer: Callable[[Mapping[str, object]], None] | None,
+    mapping: DatasetMapping | None,
 ) -> Iterator[DatasetCase]:
     ordinal = 0
     for line, content in enumerate(handle, start=1):
@@ -150,6 +352,9 @@ def _iter_jsonl(
         if not isinstance(record, dict):
             raise DatasetImportError(source, line, None, "JSONL record must be an object")
         ordinal += 1
+        if record_observer is not None:
+            record_observer(record)
+        record = _apply_mapping(source, line, record, mapping)
         yield _build_case(source, line, ordinal, record, root, options, seen_ids)
 
 
@@ -159,6 +364,8 @@ def _iter_json_array(
     root: Path | None,
     options: DatasetReaderOptions,
     seen_ids: set[str],
+    record_observer: Callable[[Mapping[str, object]], None] | None,
+    mapping: DatasetMapping | None,
 ) -> Iterator[DatasetCase]:
     stream = _StreamingJsonArray(handle)
     if stream.next_non_whitespace() != "[":
@@ -180,6 +387,9 @@ def _iter_json_array(
         if not isinstance(record, dict):
             raise DatasetImportError(source, line, "$", "JSON array records must be objects")
         ordinal += 1
+        if record_observer is not None:
+            record_observer(record)
+        record = _apply_mapping(source, line, record, mapping)
         yield _build_case(source, line, ordinal, record, root, options, seen_ids)
 
         stream.skip_whitespace()
@@ -195,6 +405,169 @@ def _iter_json_array(
             stream.finish(source)
             return
         raise DatasetImportError(source, stream.current_line, "$", "JSON array separator is invalid")
+
+
+def _validate_mapping(mapping: DatasetMapping | None, format: DatasetFormat) -> None:
+    if mapping is None:
+        return
+    if not isinstance(mapping, DatasetMapping):
+        raise TypeError("mapping must be a DatasetMapping")
+    if mapping.source_format is not format:
+        raise ValueError("mapping source_format must match the reader format")
+    if format is DatasetFormat.CSV and any(
+        len(parse_json_pointer(field.source_pointer)) != 1 for field in mapping.fields
+    ):
+        raise ValueError("CSV mappings can select only literal header columns")
+
+
+def _validate_csv_mapping_header(
+    source: Path,
+    header: tuple[str, ...],
+    mapping: DatasetMapping | None,
+) -> None:
+    if mapping is None:
+        return
+    pointers = [parse_json_pointer(field.source_pointer) for field in mapping.fields]
+    if () in pointers:
+        return
+    columns = {segments[0] for segments in pointers}
+    for field, segments in zip(mapping.fields, pointers, strict=True):
+        if segments[0] not in header and field.required:
+            raise DatasetMappingError(
+                source,
+                1,
+                field.source_pointer,
+                "mapped source column is missing from the CSV header",
+                field.target_pointer,
+            )
+    if mapping.unmapped_policy is UnmappedFieldPolicy.REJECT:
+        for column in header:
+            if column not in columns:
+                raise DatasetMappingError(
+                    source,
+                    1,
+                    _escape_pointer_segment(column),
+                    "source field is not mapped",
+                )
+
+
+def _apply_mapping(
+    source: Path,
+    row: int,
+    record: Mapping[str, object],
+    mapping: DatasetMapping | None,
+) -> dict[str, object]:
+    if mapping is None:
+        return dict(record)
+
+    projected: dict[str, object] = {}
+    for field in mapping.fields:
+        segments = parse_json_pointer(field.source_pointer)
+        value = _resolve_pointer(record, segments)
+        if value is _MISSING:
+            if field.required:
+                raise DatasetMappingError(
+                    source,
+                    row,
+                    field.source_pointer,
+                    "required source field is missing",
+                    field.target_pointer,
+                )
+            continue
+        target = parse_json_pointer(field.target_pointer)
+        if target == ("case_id",) and (
+            not isinstance(value, str) or not value.strip()
+        ):
+            raise DatasetMappingError(
+                source,
+                row,
+                field.source_pointer,
+                "mapped case_id must be a nonempty string",
+                field.target_pointer,
+            )
+        if target[0] == "values":
+            values = projected.setdefault("values", {})
+            if not isinstance(values, dict):
+                raise DatasetMappingError(
+                    source,
+                    row,
+                    field.source_pointer,
+                    "mapping conflicts with the values object",
+                    field.target_pointer,
+                )
+            values[target[1]] = value
+        else:
+            projected[target[0]] = value
+
+    unmapped = _unmapped_source_paths(record, mapping)
+    if unmapped and mapping.unmapped_policy is UnmappedFieldPolicy.REJECT:
+        raise DatasetMappingError(source, row, unmapped[0], "source field is not mapped")
+    return projected
+
+
+_MISSING = object()
+
+
+def _resolve_pointer(record: object, segments: tuple[str, ...]) -> object:
+    current = record
+    for segment in segments:
+        if isinstance(current, Mapping):
+            if segment not in current:
+                return _MISSING
+            current = current[segment]
+        elif isinstance(current, list):
+            if re.fullmatch(r"0|[1-9][0-9]*", segment) is None:
+                return _MISSING
+            if len(segment) > len(str(len(current))):
+                return _MISSING
+            index = int(segment)
+            if index >= len(current):
+                return _MISSING
+            current = current[index]
+        else:
+            return _MISSING
+    return current
+
+
+def _unmapped_source_paths(
+    record: Mapping[str, object],
+    mapping: DatasetMapping,
+) -> tuple[str, ...]:
+    mapped_paths: list[tuple[str, ...]] = []
+    for field in mapping.fields:
+        segments = parse_json_pointer(field.source_pointer)
+        if segments == ():
+            return ()
+        if _resolve_pointer(record, segments) is not _MISSING:
+            mapped_paths.append(segments)
+
+    unmapped: list[str] = []
+    for leaf in _leaf_paths(record):
+        if not any(leaf[: len(path)] == path for path in mapped_paths):
+            unmapped.append("".join(f"/{_escape_pointer_segment(segment)}" for segment in leaf))
+    return tuple(unmapped)
+
+
+def _leaf_paths(value: object, prefix: tuple[str, ...] = ()) -> Iterator[tuple[str, ...]]:
+    if isinstance(value, Mapping):
+        if not value:
+            if prefix:
+                yield prefix
+        else:
+            for key, nested in value.items():
+                yield from _leaf_paths(nested, (*prefix, str(key)))
+    elif isinstance(value, list):
+        if not value:
+            yield prefix
+        else:
+            for index, nested in enumerate(value):
+                yield from _leaf_paths(nested, (*prefix, str(index)))
+    else:
+        yield prefix
+
+
+def _escape_pointer_segment(segment: str) -> str:
+    return segment.replace("~", "~0").replace("/", "~1")
 
 
 def _build_case(
