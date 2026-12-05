@@ -1,5 +1,7 @@
 # M1 Foundation Implementation Plan
 
+> Historical implementation scope. The 2026-12-05 requirements in `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md` take precedence. Checked steps do not imply that effect capture, duration workloads, HTTP, UI or offline delivery are implemented.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Establish a dependency-light Python foundation for explicit application paths, basic execution configuration, structured errors, and safe log-field redaction.

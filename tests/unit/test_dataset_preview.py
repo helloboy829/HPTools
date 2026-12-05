@@ -1,10 +1,8 @@
-﻿import json
-import tempfile
+﻿import tempfile
 import unittest
 from pathlib import Path
 
 from aiperf.datasets import (
-    DatasetFieldObservation,
     DatasetFormat,
     DatasetImportError,
     DatasetPreview,

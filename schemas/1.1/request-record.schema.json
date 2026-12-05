@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.1/request-record.schema.json",
+  "title": "AI-PERF request record 1.1 draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "transaction_id",
+    "request_index",
+    "status",
+    "validation_summary",
+    "test_kind",
+    "case_id",
+    "cycle_index",
+    "attempt_index",
+    "capture_state",
+    "evaluation_status"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "transaction_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "request_index": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "dataset_row_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ]
+    },
+    "started_at_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "duration_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "http_status": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 100,
+      "maximum": 599
+    },
+    "success": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "validation_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "passed",
+        "failed",
+        "not_evaluable"
+      ],
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_evaluable": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "test_kind": {
+      "enum": [
+        "effect",
+        "performance"
+      ]
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cycle_index": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "attempt_index": {
+      "const": 1
+    },
+    "capture_state": {
+      "enum": [
+        "complete",
+        "incomplete",
+        "not_requested"
+      ]
+    },
+    "input_artifact": {
+      "$ref": "#/$defs/artifact"
+    },
+    "output_artifact": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/artifact"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "evaluation_status": {
+      "enum": [
+        "NOT_EVALUATED",
+        "PASS",
+        "FAIL",
+        "NOT_EVALUABLE",
+        "MANUAL_REVIEW"
+      ]
+    },
+    "ttft_ms": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "ttft_unavailable_reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "input_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "output_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "token_count_source": {
+      "enum": [
+        "server_usage",
+        "local_tokenizer",
+        "unavailable"
+      ]
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?![A-Za-z]:).*"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "size_bytes",
+        "sha256",
+        "media_type",
+        "complete"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "test_kind": {
+            "const": "effect"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "input_artifact",
+          "output_artifact"
+        ],
+        "properties": {
+          "capture_state": {
+            "enum": [
+              "complete",
+              "incomplete"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "token_count_source": {
+            "const": "unavailable"
+          }
+        },
+        "required": [
+          "token_count_source"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input_tokens": {
+            "type": "null"
+          },
+          "output_tokens": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ],
+  "$comment": "Draft only. No package runtime currently supports 1.1. Cross-field, credential, capability, hash and ZIP safety checks require application validation."
+}

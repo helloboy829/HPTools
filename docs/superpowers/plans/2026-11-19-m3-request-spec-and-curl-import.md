@@ -1,5 +1,7 @@
 # Request Specification and Safe cURL Import Plan
 
+> Historical implementation scope. The 2026-12-05 alignment adds safe multiline continuation and redirect-intent diagnostics to the importer. Batch request binding, mixed-document command selection and effect/performance execution remain later work; see `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add validated request/workflow models and a safe cURL-to-draft parser that never executes shell commands or persists credential literals.

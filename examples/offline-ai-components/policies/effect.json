@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.2",
+  "test_kind": "effect",
+  "measurement_scope": "end_to_end",
+  "retry": {
+    "kind": "bounded",
+    "max_attempts": 3,
+    "delay_seconds": 2,
+    "max_delay_seconds": 30,
+    "backoff": "exponential",
+    "retryable_conditions": ["CONNECT_ERROR", "CONNECTION_RESET", "REQUEST_TIMEOUT", "HTTP_429", "HTTP_5XX"]
+  },
+  "recovery": {
+    "resume_enabled": true,
+    "failed_rerun_enabled": true,
+    "verify_snapshot": true,
+    "single_owner_required": true,
+    "preserve_attempt_history": true,
+    "reset_attempt_budget_on_resume": false
+  },
+  "capture_mode": "business_io",
+  "evaluation_mode": "external"
+}

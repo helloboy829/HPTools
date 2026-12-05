@@ -1,0 +1,558 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.1/task.schema.json",
+  "title": "AI-PERF task 1.1 draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1"
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "name",
+        "target",
+        "execution",
+        "request_spec",
+        "dataset",
+        "credential_refs",
+        "test_kind",
+        "capture_policy",
+        "bindings"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "base_url",
+            "authorization_acknowledged"
+          ],
+          "properties": {
+            "base_url": {
+              "type": "string",
+              "format": "uri",
+              "minLength": 1
+            },
+            "authorization_acknowledged": {
+              "const": true
+            },
+            "authorization_reference": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "const": "fixed_concurrency"
+            },
+            "concurrency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "connect_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "request_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "warmup_count": {
+              "const": 0
+            },
+            "retry_policy": {
+              "const": "none"
+            },
+            "dataset_mode": {
+              "enum": [
+                "sequential",
+                "cycle"
+              ]
+            },
+            "stop_condition": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "dataset_once"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "request_count"
+                    },
+                    "request_count": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "request_count"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "duration"
+                    },
+                    "duration_seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "duration_seconds"
+                  ]
+                }
+              ]
+            },
+            "in_flight_grace_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "mode",
+            "concurrency",
+            "connect_timeout_seconds",
+            "request_timeout_seconds",
+            "warmup_count",
+            "retry_policy",
+            "dataset_mode",
+            "stop_condition"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "stop_condition": {
+                    "properties": {
+                      "kind": {
+                        "const": "duration"
+                      }
+                    }
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "in_flight_grace_seconds"
+                ]
+              }
+            }
+          ]
+        },
+        "request_spec": {
+          "$ref": "#/$defs/requestSpec"
+        },
+        "dataset": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "version_id",
+            "path",
+            "format",
+            "sha256"
+          ],
+          "properties": {
+            "version_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "format": {
+              "enum": [
+                "csv",
+                "json",
+                "jsonl"
+              ]
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "credential_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "required",
+              "source"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "source": {
+                "const": "worker_local"
+              }
+            }
+          }
+        },
+        "test_kind": {
+          "enum": [
+            "effect",
+            "performance"
+          ]
+        },
+        "capture_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "redact_credentials": {
+              "const": true
+            },
+            "max_artifact_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_total_bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "enabled",
+            "redact_credentials"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "max_artifact_bytes",
+                  "max_total_bytes"
+                ]
+              }
+            }
+          ]
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "step_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source_pointer": {
+                "type": "string",
+                "pattern": "^/"
+              },
+              "target_kind": {
+                "enum": [
+                  "json_body",
+                  "query",
+                  "header",
+                  "multipart"
+                ]
+              },
+              "target_pointer": {
+                "type": "string",
+                "pattern": "^/"
+              },
+              "encoding": {
+                "enum": [
+                  "identity",
+                  "json_string"
+                ],
+                "default": "identity"
+              }
+            },
+            "required": [
+              "step_id",
+              "source_pointer",
+              "target_kind",
+              "target_pointer"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "test_kind": {
+                "const": "effect"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "execution": {
+                "properties": {
+                  "dataset_mode": {
+                    "const": "sequential"
+                  },
+                  "stop_condition": {
+                    "properties": {
+                      "kind": {
+                        "const": "dataset_once"
+                      }
+                    }
+                  }
+                }
+              },
+              "capture_policy": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "execution": {
+                "properties": {
+                  "dataset_mode": {
+                    "const": "cycle"
+                  },
+                  "stop_condition": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "request_count",
+                          "duration"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "requestSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "validation_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/validationRule"
+          }
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "name",
+        "method",
+        "url",
+        "body"
+      ],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD",
+            "OPTIONS"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyValue"
+          }
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyValue"
+          }
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "json",
+                "form",
+                "multipart",
+                "text",
+                "binary"
+              ]
+            },
+            "value": {},
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "extract": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "timeout_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "keyValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string"
+        },
+        "sensitive": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "validationRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_id",
+        "type",
+        "required"
+      ],
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "status_code",
+            "json_path_equals",
+            "json_path_contains",
+            "json_path_exists",
+            "json_number_range"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "expected": {},
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "$comment": "Draft only. No package runtime currently supports 1.1. Cross-field, credential, capability, hash and ZIP safety checks require application validation."
+}

@@ -12,7 +12,6 @@ from typing import TextIO
 
 from aiperf.datasets.models import (
     DatasetCase,
-    DatasetFieldMapping,
     DatasetFieldObservation,
     DatasetFormat,
     DatasetMapping,

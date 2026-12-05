@@ -1,0 +1,4 @@
+curl --location 'https://authorized.example.invalid/dify/v1/chat-messages' \
+--header 'Authorization: {{secrets.AUTHORIZATION}}' \
+--header 'Content-Type: application/json' \
+--data '{"inputs":{"userinput.query":"示例问题"},"query":"示例问题","response_mode":"blocking","conversation_id":"","user":"example-user"}'

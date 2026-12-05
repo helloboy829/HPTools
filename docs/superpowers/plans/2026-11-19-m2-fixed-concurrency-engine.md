@@ -1,5 +1,9 @@
 # Fixed Concurrency Engine Implementation Plan
 
+> Historical implementation scope: the existing callback runner is count-only. The 2026-12-05 requirements now include effect dataset traversal and performance count/duration with dataset cycling; see `docs/03_EXECUTION_ENGINE.md` and `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md`. These extensions remain unimplemented; the exclusions below only describe the original slice.
+
+> Later mode policy: effect now requires bounded retry, checkpoints and failed-case recovery; performance prohibits all implicit retry and answer evaluation. See `docs/14_MODE_POLICIES_AND_RECOVERY.md`. The no-retry constraint below describes this original runner slice, not the new effect requirements.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a transport-agnostic async fixed-concurrency runner that schedules a fixed number of logical operations, enforces the 1..100 concurrency limit, supports cancellation, and returns deterministic request-level results and counts.

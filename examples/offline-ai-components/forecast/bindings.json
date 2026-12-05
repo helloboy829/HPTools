@@ -1,0 +1,5 @@
+[
+  {"step_id":"request-1","source_pointer":"/values/anchor_date","target_kind":"json_body","target_pointer":"/inputs/anchor_date","encoding":"identity"},
+  {"step_id":"request-1","source_pointer":"/values/weather","target_kind":"json_body","target_pointer":"/inputs/weather","encoding":"identity"},
+  {"step_id":"request-1","source_pointer":"/values/holidays","target_kind":"json_body","target_pointer":"/inputs/holidays","encoding":"identity"}
+]

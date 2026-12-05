@@ -1,0 +1,4 @@
+curl --location 'https://authorized.example.invalid/dify/v1/workflows/run' \
+--header 'Authorization: {{secrets.AUTHORIZATION}}' \
+--header 'Content-Type: application/json' \
+--data '{"inputs":{"anchor_date":"2030-01-01","weather":"[]","holidays":"[]"},"response_mode":"blocking","user":"example-user"}'

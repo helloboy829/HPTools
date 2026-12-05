@@ -1,0 +1,4 @@
+curl 'https://authorized.example.invalid/dify/v1/workflows/run' \
+--header 'Authorization: {{secrets.AUTHORIZATION}}' \
+--header 'Content-Type: application/json' \
+--data '{"inputs":{"question":"示例问题","document":{"type":"document","transfer_method":"local_file","upload_file_id":"{{steps.upload.file_id}}"}},"response_mode":"blocking","user":"example-user"}'

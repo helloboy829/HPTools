@@ -17,7 +17,14 @@
 | `docs/09_ROADMAP_AND_ACCEPTANCE.md` | 分期交付、验收门槛和测试矩阵 |
 | `docs/10_SOURCE_WORKBOOK_NOTES.md` | 源工作簿核验流程、字段映射和导入约束 |
 | `docs/11_REAL_PROJECT_PATTERN_ANALYSIS.md` | 本机真实评测项目抽查、对象边界澄清和待确认项 |
+| `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md` | 2026-12-05 用户澄清、离线页面、批量效果采集、数据复用、按量/时长压测、AI 指标 |
+| `docs/13_REQUEST_IMPORT_AND_WORKFLOWS.md` | 通用 cURL/智能推荐、方言与诊断、上传 ID 关联、上下文隔离、多步骤性能范围 |
+| `docs/14_MODE_POLICIES_AND_RECOVERY.md` | 效果有界重试、断点/失败续跑、性能单次执行、默认完整链路与可调范围 |
+| `docs/15_PARALLEL_DEVELOPMENT.md` | Codex/Claude Code 文件归属、单次工作流/HTTP 接口、首批任务和 CC 启动文本 |
+| `examples/offline-ai-components/README.md` | 相对目录、cURL、JSONL 与显式绑定的脱敏示例 |
 
 ### 协议 Schema
 
-`schemas/1.0/` 保存任务包 manifest、task、结果摘要和逐请求记录的 JSON Schema 草案，详见 [`docs/05_PACKAGE_PROTOCOL.md`](05_PACKAGE_PROTOCOL.md)。
+`schemas/1.0/` 保留历史草案；`schemas/1.1/` 是面向 effect/performance、count/duration 和业务产物引用的新草案，尚无运行时包服务支持。详见 [`docs/05_PACKAGE_PROTOCOL.md`](05_PACKAGE_PROTOCOL.md)。
+
+`schemas/1.2/run-policy.schema.json` 是效果重试/恢复与性能单次策略的独立草案，不构成完整的 1.2 任务/结果包协议。`examples/offline-ai-components/policies/` 提供示例参数，数值不是产品默认值。

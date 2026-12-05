@@ -1,0 +1,3 @@
+{"case_id":"chat-001","values":{"question":"示例问题一"},"expected":null}
+{"case_id":"chat-002","values":{"question":"示例问题二"},"expected":null}
+{"case_id":"chat-003","values":{"question":"示例问题三"},"expected":null}

@@ -1,0 +1,4 @@
+[
+  {"step_id":"request-1","source_pointer":"/values/question","target_kind":"json_body","target_pointer":"/query","encoding":"identity"},
+  {"step_id":"request-1","source_pointer":"/values/question","target_kind":"json_body","target_pointer":"/inputs/userinput.query","encoding":"identity"}
+]

@@ -1,0 +1,414 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.1/result-summary.schema.json",
+  "title": "AI-PERF result summary 1.1 draft",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "task_id",
+    "task_snapshot_sha256",
+    "status",
+    "started_at_utc",
+    "finished_at_utc",
+    "engine_version",
+    "worker_version",
+    "execution",
+    "counts",
+    "metrics",
+    "test_kind",
+    "stop_reason",
+    "dispatch_duration_seconds",
+    "drain_duration_seconds"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.1"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "task_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "task_snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "enum": [
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted"
+      ]
+    },
+    "started_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "engine_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "worker_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "fixed_concurrency"
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "connect_timeout_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "request_timeout_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "warmup_count": {
+          "const": 0
+        },
+        "retry_policy": {
+          "const": "none"
+        },
+        "dataset_mode": {
+          "enum": [
+            "sequential",
+            "cycle"
+          ]
+        },
+        "stop_condition": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "dataset_once"
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "request_count"
+                },
+                "request_count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "kind",
+                "request_count"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "duration"
+                },
+                "duration_seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "kind",
+                "duration_seconds"
+              ]
+            }
+          ]
+        },
+        "in_flight_grace_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "requested_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      },
+      "required": [
+        "mode",
+        "concurrency",
+        "connect_timeout_seconds",
+        "request_timeout_seconds",
+        "warmup_count",
+        "retry_policy",
+        "dataset_mode",
+        "stop_condition"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stop_condition": {
+                "properties": {
+                  "kind": {
+                    "const": "duration"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "in_flight_grace_seconds"
+            ]
+          }
+        }
+      ]
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scheduled",
+        "completed",
+        "success",
+        "failed",
+        "cancelled"
+      ],
+      "properties": {
+        "scheduled": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "success": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancelled": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_duration_seconds",
+        "success_rate",
+        "throughput_completed_per_sec",
+        "throughput_success_per_sec",
+        "latency_ms"
+      ],
+      "properties": {
+        "run_duration_seconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "success_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "throughput_completed_per_sec": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "throughput_success_per_sec": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "latency_ms": {
+          "$ref": "#/$defs/latency"
+        },
+        "ttft_ms": {
+          "$ref": "#/$defs/latency"
+        },
+        "output_token_throughput_per_sec": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "error_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "validation_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "test_kind": {
+      "enum": [
+        "effect",
+        "performance"
+      ]
+    },
+    "stop_reason": {
+      "enum": [
+        "dataset_exhausted",
+        "request_count_reached",
+        "duration_reached",
+        "user_cancelled",
+        "failed",
+        "interrupted"
+      ]
+    },
+    "dispatch_duration_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "drain_duration_seconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "capture_complete": {
+      "type": "boolean"
+    },
+    "unique_case_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "token_count_source": {
+      "enum": [
+        "server_usage",
+        "local_tokenizer",
+        "unavailable",
+        "mixed"
+      ]
+    },
+    "metric_unavailable_reasons": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "latency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_count",
+        "min",
+        "mean",
+        "median",
+        "p90",
+        "p95",
+        "p99",
+        "max"
+      ],
+      "properties": {
+        "sample_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "mean": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "median": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p90": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p95": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p99": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$comment": "Draft only. No package runtime currently supports 1.1. Cross-field, credential, capability, hash and ZIP safety checks require application validation."
+}

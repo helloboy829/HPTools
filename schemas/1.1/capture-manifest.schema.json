@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.1/capture-manifest.schema.json",
+  "title": "AI-PERF effect capture manifest 1.1 draft",
+  "$comment": "Draft only. Separate from worker exchange packages. Completeness, file membership, secrets and hashes need application checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "aiperf-capture"
+    },
+    "schema_version": {
+      "const": "1.1"
+    },
+    "package_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "test_kind": {
+      "const": "effect"
+    },
+    "task_snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "capture_complete": {
+      "type": "boolean"
+    },
+    "record_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?![A-Za-z]:).*"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "size_bytes",
+          "sha256",
+          "media_type",
+          "complete"
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "format",
+    "schema_version",
+    "package_id",
+    "run_id",
+    "created_at_utc",
+    "test_kind",
+    "task_snapshot_sha256",
+    "capture_complete",
+    "record_count",
+    "files"
+  ]
+}

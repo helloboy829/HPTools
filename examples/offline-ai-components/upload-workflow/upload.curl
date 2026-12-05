@@ -1,0 +1,4 @@
+curl 'https://authorized.example.invalid/dify/v1/files/upload' \
+--header 'Authorization: {{secrets.AUTHORIZATION}}' \
+--form 'file=@assets/example.txt' \
+--form 'user=example-user'

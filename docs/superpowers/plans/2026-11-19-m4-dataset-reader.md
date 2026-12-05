@@ -1,5 +1,7 @@
 # Dataset Reader v1 Implementation Plan
 
+> Historical Reader implementation scope. The 2026-12-05 workflow adds directory/ZIP import, request binding, effect input/output capture and cyclic performance workloads; these services are not implied by the checked Reader steps. See `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md`.
+
 > **For agentic workers:** Use a fresh implementation/review checkpoint per task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add a dependency-free, streaming reader for CSV, JSON arrays, and JSONL that preserves test-case data and reports safe, source-located diagnostics.

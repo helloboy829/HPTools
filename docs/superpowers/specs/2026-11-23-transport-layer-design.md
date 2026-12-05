@@ -5,6 +5,8 @@
 - 依据：`docs/03_EXECUTION_ENGINE.md`、`docs/04_DATASET_AND_REQUESTS.md`、`docs/08_SECURITY_AND_RELIABILITY.md`、`docs/09_ROADMAP_AND_ACCEPTANCE.md`
 - 范围：把已冻结的 `RequestStep` 发成真实 HTTP 请求，返回受限响应事实，并把传输失败映射为统一错误类别
 
+> 2026-12-05 评审修订：本文件仍是未实现的原型设计，不能独立满足新工作流。正式方案必须支持效果输入输出流式落盘、完整响应消费、Dify/SSE 生成事件时点与性能统计。下文“到 max_response_bytes+1 就停止读取”只可用于明确标为截断/未完成的预览，不可作为完整请求成功耗时；不得用该时点计算正式 E2E。`RequestErrorCode` 当前在 engine 中，正式实现前需移到共享错误模块或重新审定依赖，避免与“不导入 engine”冲突。详见 `docs/03_EXECUTION_ENGINE.md` 与 `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md`。
+
 ## 1. 目标与非目标
 
 ### 目标
@@ -149,6 +151,7 @@ AiohttpTransport(
 - 使用 `aiohttp.ClientTimeout(total=request.total_timeout_seconds, sock_connect=request.connect_timeout_seconds)`。
 - `allow_redirects=False`：3xx 原样作为状态码返回，不访问重定向目标。
 - 不自动重试。
+- 此处指传输层自身不隐藏重试；效果的显式有界重试由上层协调器管理，性能所有层均禁重试，见 `docs/14_MODE_POLICIES_AND_RECOVERY.md`。本原型仍未实现。
 - 正文读取上限为 `max_response_bytes`：最多多读 1 字节判断截断；截断后停止读取并释放连接，`body` 保留上限内的字节。
 - 响应头按原始顺序返回；不写入日志。
 - 请求耗时从发送前记录到正文读取结束。

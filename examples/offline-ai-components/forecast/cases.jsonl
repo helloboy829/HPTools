@@ -1,0 +1,1 @@
+{"case_id":"forecast-001","values":{"anchor_date":"2030-01-01","weather":"[{\"date\":\"2030-01-02\",\"tem\":20.0}]","holidays":"[{\"fullDate\":\"2030-01-02\",\"dateType\":0}]"},"expected":null}

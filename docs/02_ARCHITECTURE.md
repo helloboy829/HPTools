@@ -29,6 +29,7 @@
 - Windows 是唯一 Web 管理端；默认在 `127.0.0.1:8000` 提供页面和 API。
 - Windows 使用 Python/Conda，不需 Docker 或 Node.js 运行时。
 - Vue/TypeScript 在构建阶段编译为静态资源；FastAPI 托管构建产物。
+- 构建在外网完成；JS/CSS/字体/图标随离线发行包交付，内网无 npm、CDN 或在线 tokenizer 下载依赖。
 - Linux 只运行 Docker Worker；不需要浏览器访问 Linux，也不部署 FastAPI 管理端。
 - 两端不假设网络互通；第一阶段离线交换标准 ZIP。
 - Windows 关机或断网不能影响已在 Linux 启动的任务。
@@ -66,6 +67,14 @@ Worker CLI ──> Package Validator ──> Application Services ──> 同一
 | Package Service | 快照和数据/文件引用 | ZIP 包或解析对象 | 校验路径、大小、版本和哈希；无秘密 |
 | FastAPI | HTTP 输入和 UI 请求 | JSON、静态资源、WebSocket 事件 | 仅 Windows 管理端 |
 | Worker CLI | ZIP、挂载目录和本机秘密引用 | 本地 Run、日志、结果 ZIP | 不连接管理端，不运行 Web 服务 |
+| CaptureSink / ExportService | effect Run 的输入、输出流与产物引用 | 脱敏业务正文、逐条采集记录、效果采集 ZIP | 与通用日志隔离；容量受限；导出不自动上传外网 |
+| Protocol Adapter / Metrics | HTTP/SSE 事件、单调时钟与可信 usage | 通用性能事实及适用的 TTFT/ITL/token 指标 | 不用 chunk 数充当 token；不可测时给原因 |
+
+2026-12-05 增补：RequestBinding 明确 DatasetCase 到请求目标字段的映射；WorkloadConfig 区分 effect/performance 与 count/duration；同一 DatasetVersion 可供多次 Run 使用。API/CLI 共享这些服务，不分别实现一套采集和统计逻辑。实体关系和当前缺口见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。
+
+上传后调用场景还需要 ResponseExtraction、来源可为前序步骤的 StepBinding，以及每逻辑事务独立的执行上下文。Importer 的结构解析/诊断与推荐界面分离，WorkflowRunner 编排串行步骤并传递验证后的变量，Transport 只处理 HTTP/协议事实；Capture 与 Metrics 同时消费步骤和事务事件。多步骤并发、准备阶段/正式阶段的测量边界见 [13 工作流规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md)，这些执行模块尚未实现。
+
+模式协调器区分效果与性能：EffectCoordinator 使用有界 RetryPolicy、CheckpointStore 和 ResumePlanner；PerformanceCoordinator 拒绝重试/自动恢复，只记录计划内单次执行事实。检查点由本机或 Worker 持久化适配器承载，不依赖 Windows 在线；效果原始产物、步骤、attempt 和最终用例状态按可恢复顺序提交。默认完整链路与用户调整范围进入快照。规则见 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md)，恢复服务仍未实现。
 
 ## 4. 依赖方向和代码组织建议
 
@@ -107,6 +116,7 @@ Worker 不读取 Windows SQLite、不向 Windows 回连、不依赖管理端心�
 
 - Windows SQLite：API 配置（秘密引用除外）、请求定义、数据集元数据、任务版本、Run 索引、导入记录及必要聚合结果。
 - Windows 文件存储：数据集源文件、附件、执行日志和导入包，按保留策略管理。
+- 效果输入输出产物和逐条记录流式落盘，SQLite 保存索引/状态/版本引用；性能正文默认关闭。效果采集包用于外网评估，与 Worker 回传包和统计报告分别定义。
 - Linux Worker：任务快照、状态、结构化结果和日志写入显式挂载目录。是否采用 JSONL、CSV 或 SQLite 由实现复杂度评估，默认建议 JSONL 追加写入加 summary JSON。
 - ZIP 是交换格式，不是任一端的数据库备份，也不保证包含 Windows 管理历史。
 - 所有时间戳以 UTC 保存，界面本地化显示。

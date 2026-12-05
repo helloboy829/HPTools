@@ -1,20 +1,152 @@
+import json
+from pathlib import Path
 import unittest
 
 from aiperf.requests import BodyKind, CurlImportError, parse_curl
 
 
 class CurlImportTests(unittest.TestCase):
+    def test_imports_posix_line_continuations_with_lf_and_crlf(self) -> None:
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                command = (" " + "\\" + newline).join(
+                    (
+                        "curl 'https://example.test/chat'",
+                        "--header 'Content-Type: application/json'",
+                        '--data \'{"query":"example"}\'',
+                    )
+                )
+                result = parse_curl(command)
+                self.assertEqual(
+                    result.request.steps[0].body.value, {"query": "example"}
+                )
+                self.assertFalse(result.redirect_requested)
+
+    def test_records_redirect_intent_without_enabling_request_redirects(self) -> None:
+        for option in ("-L", "--location"):
+            with self.subTest(option=option):
+                result = parse_curl(f"curl {option} https://example.test/path")
+                self.assertTrue(result.redirect_requested)
+                self.assertIn("Redirects remain disabled", result.warnings[0])
+                self.assertEqual(
+                    result.request.steps[0].url, "https://example.test/path"
+                )
+
+    def test_rejects_shell_control_after_line_continuation(self) -> None:
+        for suffix in ("| whoami", "&& whoami", "$(whoami)", "`whoami`"):
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(CurlImportError):
+                    parse_curl("curl https://example.test " + "\\\n" + suffix)
+
+    def test_preserves_single_quoted_backslash_newline_as_literal_data(self) -> None:
+        literal = "first" + "\\\n" + "second"
+        result = parse_curl("curl https://example.test --data-raw '" + literal + "'")
+        self.assertEqual(result.request.steps[0].body.value, literal)
+
+    def test_redacts_additional_credential_names_and_typed_binary_payloads(
+        self,
+    ) -> None:
+        payload = json.dumps(
+            {
+                "passwd": "synthetic-pass",
+                "private_key": "synthetic-key",
+                "hmac": "synthetic-hmac",
+                "weather": "[]",
+            }
+        )
+        for option in ("--data-raw", "--data-binary"):
+            with self.subTest(option=option):
+                result = parse_curl(
+                    "curl https://example.test -H 'Content-Type: application/json' "
+                    + option
+                    + " '"
+                    + payload
+                    + "'"
+                )
+                self.assertNotIn("synthetic-", repr(result))
+                self.assertEqual(
+                    result.credential_refs, ("HMAC", "PASSWD", "PRIVATE_KEY")
+                )
+                self.assertEqual(result.request.steps[0].body.kind, BodyKind.JSON)
+                self.assertEqual(result.request.steps[0].body.value["weather"], "[]")
+
+    def test_redacts_form_content_sent_with_data_binary(self) -> None:
+        result = parse_curl(
+            "curl https://example.test -H 'Content-Type: application/x-www-form-urlencoded' "
+            "--data-binary 'passwd=synthetic-pass&name=example'"
+        )
+        self.assertNotIn("synthetic-pass", repr(result))
+        self.assertEqual(result.request.steps[0].body.kind, BodyKind.FORM)
+
+    def test_preserves_llm_token_limits_without_preserving_authentication_tokens(
+        self,
+    ) -> None:
+        result = parse_curl(
+            "curl https://example.test -H 'Content-Type: application/json' "
+            '--data \'{"max_tokens":128,"max_completion_tokens":64,'
+            '"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15},'
+            '"api_token":"synthetic-credential"}\''
+        )
+        body = result.request.steps[0].body.value
+        self.assertEqual(body["max_tokens"], 128)
+        self.assertEqual(body["max_completion_tokens"], 64)
+        self.assertEqual(
+            body["usage"],
+            {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15},
+        )
+        self.assertEqual(result.credential_refs, ("API_TOKEN",))
+        self.assertNotIn("synthetic-credential", repr(result))
+
+    def test_preserves_token_limits_in_query_and_form_fields(self) -> None:
+        result = parse_curl(
+            "curl 'https://example.test?max_tokens=128&access_token=synthetic-auth' "
+            "-H 'Content-Type: application/x-www-form-urlencoded' --data 'max_new_tokens=32'"
+        )
+        step = result.request.steps[0]
+        self.assertEqual(step.query[0].value, "128")
+        self.assertFalse(step.query[0].sensitive)
+        self.assertEqual(step.body.value, (("max_new_tokens", "32"),))
+        self.assertNotIn("synthetic-auth", repr(result))
+
+    def test_rejects_header_line_breaks_without_echoing_values(self) -> None:
+        with self.assertRaises(CurlImportError) as raised:
+            parse_curl(
+                "curl https://example.test -H 'X-Test: synthetic-value\r\nX-Other: injected'"
+            )
+        self.assertNotIn("synthetic-value", str(raised.exception))
+
+    def test_imports_synthetic_chat_and_workflow_examples_preserving_body_types(
+        self,
+    ) -> None:
+        root = (
+            Path(__file__).resolve().parents[2] / "examples" / "offline-ai-components"
+        )
+        chat = parse_curl((root / "chat" / "request.curl").read_text(encoding="utf-8"))
+        self.assertTrue(chat.redirect_requested)
+        self.assertIn("userinput.query", chat.request.steps[0].body.value["inputs"])
+        workflow = parse_curl(
+            (root / "forecast" / "request.curl").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            workflow.request.steps[0].body.value["inputs"]["weather"], "[]"
+        )
+        self.assertEqual(
+            workflow.request.steps[0].body.value["inputs"]["holidays"], "[]"
+        )
+
     def test_imports_request_headers_query_and_json_body(self) -> None:
         result = parse_curl(
             "curl --request POST 'https://example.test/api?fixed=1' "
             "-H 'Content-Type: application/json' -H 'X-Trace: abc' "
-            "--data-raw '{\"prompt\":\"hello\"}'"
+            '--data-raw \'{"prompt":"hello"}\''
         )
 
         step = result.request.steps[0]
         self.assertEqual(step.method, "POST")
         self.assertEqual(step.url, "https://example.test/api")
-        self.assertEqual([(item.name, item.value) for item in step.query], [("fixed", "1")])
+        self.assertEqual(
+            [(item.name, item.value) for item in step.query], [("fixed", "1")]
+        )
         self.assertEqual(step.body.kind, BodyKind.JSON)
         self.assertEqual(step.body.value, {"prompt": "hello"})
         self.assertEqual(result.warnings, ())
@@ -26,12 +158,17 @@ class CurlImportTests(unittest.TestCase):
         )
 
         step = result.request.steps[0]
-        self.assertEqual([header.value for header in step.headers if header.name == "X-Tag"], ["one", "two"])
+        self.assertEqual(
+            [header.value for header in step.headers if header.name == "X-Tag"],
+            ["one", "two"],
+        )
         self.assertEqual(step.body.kind, BodyKind.MULTIPART)
         file_part = step.body.parts[1]
         self.assertTrue(file_part.is_file)
         self.assertEqual(file_part.value, "C:/private/report.pdf")
-        self.assertIn("file path was retained only as an import hint", result.warnings[0])
+        self.assertIn(
+            "file path was retained only as an import hint", result.warnings[0]
+        )
 
     def test_replaces_sensitive_values_with_secret_references(self) -> None:
         result = parse_curl(
@@ -67,7 +204,9 @@ class CurlImportTests(unittest.TestCase):
                 with self.assertRaises(CurlImportError):
                     parse_curl(command)
 
-    def test_accepts_equals_forms_and_preserves_duplicate_query_and_form_fields(self) -> None:
+    def test_accepts_equals_forms_and_preserves_duplicate_query_and_form_fields(
+        self,
+    ) -> None:
         result = parse_curl(
             "curl --url='https://example.test/path?a=1&a=2' "
             "--request=POST --header='Content-Type: application/x-www-form-urlencoded' "
@@ -75,7 +214,9 @@ class CurlImportTests(unittest.TestCase):
         )
 
         step = result.request.steps[0]
-        self.assertEqual([(item.name, item.value) for item in step.query], [("a", "1"), ("a", "2")])
+        self.assertEqual(
+            [(item.name, item.value) for item in step.query], [("a", "1"), ("a", "2")]
+        )
         self.assertEqual(step.method, "POST")
         self.assertEqual(step.body.kind, BodyKind.FORM)
         self.assertEqual(step.body.value, (("x", "1"), ("y", "2")))
@@ -83,7 +224,7 @@ class CurlImportTests(unittest.TestCase):
     def test_redacts_secrets_inside_json_body(self) -> None:
         result = parse_curl(
             "curl https://example.test -H 'Content-Type: application/json' "
-            "--data-raw '{\"prompt\":\"hello\",\"api_key\":\"private-value\"}'"
+            '--data-raw \'{"prompt":"hello","api_key":"private-value"}\''
         )
         body = result.request.steps[0].body.value
         self.assertEqual(body, {"prompt": "hello", "api_key": "{{secrets.API_KEY}}"})
@@ -94,7 +235,7 @@ class CurlImportTests(unittest.TestCase):
         with self.assertRaises(CurlImportError) as raised:
             parse_curl(
                 "curl https://example.test -H 'Content-Type: application/json' "
-                "--data-raw '{\"password\":\"private-value\"'"
+                '--data-raw \'{"password":"private-value"\''
             )
         self.assertNotIn("private-value", str(raised.exception))
 

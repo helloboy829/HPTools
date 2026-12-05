@@ -4,7 +4,9 @@
   <img src="icon/logo.png" alt="AI-PERF logo" width="180">
 </p>
 
-AI-PERF 是面向内网 AI API / AI 组件的跨平台性能测试平台。它提供 Windows 本机管理端和执行能力，并通过离线任务包与 Linux Docker Worker 交换任务和结果。
+AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
+
+**当前状态：** 已有核心 Python 库、数据读取/预览/映射、附件存储、固定请求数回调调度和 cURL 导入。真实 HTTP、批量请求绑定、效果采集包、按时长调度、AI 指标、Web 页面与 Worker 尚未实现，以下架构描述是产品目标。
 
 ## 文档入口
 
@@ -22,21 +24,30 @@ AI-PERF 是面向内网 AI API / AI 组件的跨平台性能测试平台。它�
 - [路线图与验收](docs/09_ROADMAP_AND_ACCEPTANCE.md)
 - [源工作簿适配说明](docs/10_SOURCE_WORKBOOK_NOTES.md)
 - [真实项目模式分析](docs/11_REAL_PROJECT_PATTERN_ANALYSIS.md)
-- [ZIP 协议 JSON Schema 草案](schemas/1.0/)
+- [效果采集、数据复用与性能工作流](docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)
+- [通用 cURL 导入与上传后调用工作流](docs/13_REQUEST_IMPORT_AND_WORKFLOWS.md)
+- [效果重试/续跑与性能单次策略](docs/14_MODE_POLICIES_AND_RECOVERY.md)
+- [相对目录与脱敏数据示例](examples/offline-ai-components/README.md)
+- [ZIP 协议 1.0 历史草案](schemas/1.0/) / [1.1 新需求草案](schemas/1.1/)
+- [1.2 独立模式策略草案](schemas/1.2/run-policy.schema.json)（完整包协议仍待扩展）
 
 ## 核心架构边界
 
 - Windows 是唯一 Web 管理端；FastAPI 提供 API 和 Vue 编译后的静态资源。
 - Windows 使用 Python/Conda，可在本机运行任务；运行时不依赖 Docker 或 Node.js。
+- Vue 在外网构建为 HTML/JS/CSS，随离线包交付；内网页面不依赖 CDN、在线字体、npm 或公网服务。
 - Linux 只运行 Docker Worker，不部署 Web 管理端。
 - Windows 与 Linux 共用同一套核心 Python Engine。
 - 第一阶段通过标准 ZIP 任务包/结果包离线交换，不依赖两端网络互通。
 - 第一阶段并发硬上限为 100；自动 SSH/SFTP 传输属于后续阶段。
+- 效果测试逐条采集并导出脱敏业务输入输出；性能测试复用数据，支持请求数/持续时间二选一停止。
+- 效果支持可配置有界重试、断点续跑与失败项重跑；性能正式阶段不重试、不评价答案内容。多步性能默认完整链路，可由用户切换仅业务调用；这些运行能力尚未实现。
+- TTFT、ITL、token 吞吐量按协议能力和可信计数提供，blocking 接口不以完整响应耗时冒充 TTFT。
 - 真实凭据不能进入普通配置导出、任务包、日志、错误明细或报告。
 
 ## 文档状态
 
-`docs/01_*` 至 `docs/11_*` 是供评审和实施使用的详细规格基线。凡现有项目资料没有明确依据的产品选择，都在文档中标注为“建议基线”或“待确认”，不能视为已经由业务方确认。源工作簿尚未随当前目录提供，因此 `docs/10_SOURCE_WORKBOOK_NOTES.md` 不声称掌握其真实表头或字段。
+`docs/01_*` 至 `docs/14_*` 是规格基线，已按用户说明同步更正，包含通用导入、多步骤、效果重试/恢复与性能单次策略；具体工程策略仍明确区分“建议基线”和“待确认”。历史实施计划只说明当时的代码范围。源工作簿尚未随当前目录提供，因此 `docs/10_SOURCE_WORKBOOK_NOTES.md` 不声称掌握其真实表头或字段。
 
 ## 本地开发
 

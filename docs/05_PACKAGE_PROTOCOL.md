@@ -6,6 +6,20 @@
 
 协议名称建议为 `aiperf-task` 和 `aiperf-result`。首个正式版本草案为 `1.0`；在评审冻结前字段仍属建议。未知且影响执行含义的字段不得静默忽略。接收端不支持的主版本应拒绝；次版本兼容策略应由 Schema 和 capability 明确。
 
+**2026-12-05 版本修订：** `schemas/1.0/` 保留原固定请求数协议草案，下面原有 1.0 JSON 示例仅解释历史布局。新增 `schemas/1.1/` 草案表达 effect/performance、dataset_once/count/duration、显式请求绑定与输入输出产物；当前没有运行时包服务支持任一版本。新任务不能伪装为 1.0，也不能因只升次版本就推定旧 Worker 能执行，必须明确版本/能力检查并拒绝未知语义。
+
+### 1.1 新需求的协议字段（1.1 草案）
+
+- `task.test_kind`：`effect` / `performance`；每次 Run 固定同一 DatasetVersion 和配置版本。
+- `execution.mode` 仍为 `fixed_concurrency`；`stop_condition` 为独立对象，effect 使用 `{"kind":"dataset_once"}`；performance 二选一 `{"kind":"request_count","request_count":300}` 或 `{"kind":"duration","duration_seconds":600}`。不同时携带两个停止值。
+- effect 的 dataset_mode 为 sequential 且启用 capture；performance 为 cycle，正文采集显式配置。duration 必须给出在途收尾宽限；非零 warmup 在当前版本拒绝。
+- `bindings` 描述用例 Pointer 到请求步骤目标的映射及 identity/json_string 转换；同一源可绑定多个位置，不自动解释含点 key 或二次 JSON。
+- `capture_policy` 记录正文采集、去凭据和单产物/总量上限；启用采集必须给出容量，具体值不在 Schema 中虚构默认。
+- 逐请求记录固定 `case_id`、`request_index`、`cycle_index`、attempt、效果评估状态、采集完整性及输入/输出产物引用；失败也有记录。产物必须校验大小/哈希/路径。
+- summary 记录停止原因、派发/收尾时长、唯一用例数和指标不可测原因；duration 的计划请求数可为空，不猜测为 0。token 计数来源与 TTFT 的可用性可追踪。
+
+建议 required_capabilities 使用 `effect-capture`、`duration-stop`、`dataset-cycle`、`request-bindings`、`sse-metrics` 等明确能力；实际使用什么就声明什么。不可只校验 JSON 结构后跳过能力、引用、目标或凭据检查。
+
 ## 2. ZIP 目录结构
 
 ### 2.1 任务包
@@ -133,6 +147,28 @@
 
 `steps.jsonl` 存工作流步骤级请求结果；`validation.jsonl` 存规则 ID、结果和安全说明；`errors.jsonl` 存脱敏分类错误。`summary.json` 存最终 Run 状态、配置摘要、指标、计数、版本和统计口径标识。请求结果禁止默认保存秘密响应正文。
 
+### 5.1 效果正文与外网评估采集包
+
+1.1 的 effect Worker 结果包必须能携带任务/数据快照、逐条业务输入输出产物、所需附件和引用；全部纳入 manifest/哈希清单。performance 默认不携带正文。日志、通用统计 JSON 和 CSV 只存轻量事实，不夹带认证信息或完整正文。
+
+Windows 从本机或导入 Run 再导出用于外网评估的采集包，建议布局：
+
+```text
+<run-id>.aiperf-capture.zip
+  manifest.json              # format=aiperf-capture，schema_version=1.1
+  snapshot.json              # 固定请求/绑定/数据与执行参数；无秘密
+  dataset.jsonl              # 当前 Run 的用例、expected 和来源
+  records.jsonl              # 一次逻辑采集一行，含失败/产物关联
+  inputs/<artifact-id>       # 实际业务输入，凭据已去除
+  outputs/<artifact-id>      # 原始业务正文/流式事件及最终输出
+  assets/<asset-id>          # 仅按引用包含评估必需附件
+  checksums.sha256
+```
+
+`capture-manifest.schema.json` 与 Worker manifest 分开；采集包不执行、不自动上传公网。manifest.files 列出所有载荷（不列 manifest/checksums 自身），checksums 列 manifest 与载荷，沿用第 2 节的无自引用规则。接收脚本按 run/case/request ID 关联记录，不靠文件名顺序。
+
+业务输入输出必须保留类型和来源并去除凭据；不是“删除所有业务正文”。如容量不足、截断或丢失，文件/记录/manifest 的完整性标志必须一致；完整采集包不能包含未声明缺失的记录。没有 HTTP 响应的失败记录保留 input、错误事实和空 output，不假造输出。具体数据带出范围、附件和保留期由使用环境配置。
+
 ## 6. 校验与解包要求
 
 接收端应先检查中央目录和元数据，再安全解压到新建临时目录。校验通过并完成原子移动/提交后才允许执行或导入。
@@ -176,6 +212,18 @@ Windows 导入流程：验证 ZIP → 验证 manifest/哈希/关联 → 暂存�
 - [`schemas/1.0/request-record.schema.json`](../schemas/1.0/request-record.schema.json)
 
 这些 Schema 以 JSON Schema Draft 2020-12 编写，是**协议草案**；提交实现前应以实际请求模型和结果模型做一致性评审，再将 Schema 同时用于导出校验、导入校验和协议测试。复杂的 ZIP 路径安全、内容哈希、跨字段一致性及执行安全校验无法仅由 JSON Schema 表达，接收端必须另外实现并测试。
+
+1.1 草案入口：[task](../schemas/1.1/task.schema.json)、[manifest](../schemas/1.1/manifest.schema.json)、[summary](../schemas/1.1/result-summary.schema.json)、[request record](../schemas/1.1/request-record.schema.json)、[capture manifest](../schemas/1.1/capture-manifest.schema.json)。版本升级与能力拒绝必须在两端同时实现，不能把草案文件存在当作包功能已可用。
+
+进一步的[上传后调用规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md)需要步骤输出来源绑定、受约束的响应提取、上传作用域/测量范围和 skipped 结果。目前 1.1 的 bindings 仅表达数据集 Pointer，extract 尚不充分，不能宣称能跨端交换可执行工作流；正式实现前必须版本化扩展模型/Schema，并增加能力拒绝与往返测试。现有 Schema 保持原有语义，执行协议扩展另行版本化。
+
+### 9.1 效果重试/恢复的后续协议
+
+用户已确定效果支持重试/断点/失败续跑、性能单次执行，以及默认完整链路/用户可调范围，详见 [14 规格](14_MODE_POLICIES_AND_RECOVERY.md)。旧 1.1 的 retry_policy=none、attempt_index=1 只适用原草案，不能用于声称新效果恢复已兼容。
+
+新增 [1.2 模式策略草案](../schemas/1.2/run-policy.schema.json) 独立校验 effect/performance 的 retry/recovery/capture/evaluation 组合，性能拒绝任何非单次尝试、自动续压或内容评估。它不是完整 1.2 包协议；任务/结果/步骤/检查点及能力矩阵仍须成套版本化实现。
+
+后续记录至少包含 logical case、attempt_id/index、step、parent/root_run_id、检查点版本/快照哈希、重试预算/原因/等待、恢复来源与有效输出选择；保存所有失败尝试，不只导出最终成功。结果导入/合并按稳定身份幂等，不依靠 case_id 覆盖历史。凭据值不能进入检查点。
 
 ## 10. 待确认
 

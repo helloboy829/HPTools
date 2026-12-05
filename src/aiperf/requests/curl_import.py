@@ -24,7 +24,9 @@ class CurlImportError(AIperfError):
     """A safe, credential-free cURL import diagnostic."""
 
     def __init__(self) -> None:
-        super().__init__("CURL_IMPORT_REJECTED", "cURL command could not be safely imported")
+        super().__init__(
+            "CURL_IMPORT_REJECTED", "cURL command could not be safely imported"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +34,7 @@ class CurlImportResult:
     request: RequestSpec
     warnings: tuple[str, ...] = ()
     credential_refs: tuple[str, ...] = ()
+    redirect_requested: bool = False
 
 
 _OPTIONS_WITH_VALUE = {
@@ -47,8 +50,31 @@ _OPTIONS_WITH_VALUE = {
     "-F": "form",
     "--form": "form",
 }
-_SENSITIVE_NAME = re.compile(r"(?:authorization|cookie|token|secret|password|api[-_]?key|signature)", re.I)
+_SENSITIVE_NAME = re.compile(
+    r"(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|signature|private[-_]?key|hmac)",
+    re.I,
+)
 _SAFE_SECRET_CHARS = re.compile(r"[^A-Za-z0-9_]+")
+_TOKEN_COUNT_FIELDS = frozenset(
+    {
+        "maxtokens",
+        "mintokens",
+        "maxnewtokens",
+        "minnewtokens",
+        "maxcompletiontokens",
+        "maxoutputtokens",
+        "minoutputtokens",
+        "prompttokens",
+        "completiontokens",
+        "inputtokens",
+        "outputtokens",
+        "totaltokens",
+        "tokencount",
+        "tokenlimit",
+    }
+)
+
+
 def _reject() -> CurlImportError:
     return CurlImportError()
 
@@ -58,8 +84,13 @@ def _secret_name(name: str) -> str:
     return normalized or "IMPORTED_SECRET"
 
 
+def _is_sensitive_name(name: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9]", "", name.casefold())
+    return normalized not in _TOKEN_COUNT_FIELDS and bool(_SENSITIVE_NAME.search(name))
+
+
 def _safe_value(name: str, value: str, credential_refs: set[str]) -> tuple[str, bool]:
-    if _SENSITIVE_NAME.search(name):
+    if _is_sensitive_name(name):
         secret = _secret_name(name)
         credential_refs.add(secret)
         return "{{secrets." + secret + "}}", True
@@ -91,11 +122,39 @@ def _contains_shell_control(command: str) -> bool:
     return False
 
 
+def _remove_line_continuations(command: str) -> str:
+    """Apply only POSIX backslash-newline removal, without evaluating text."""
+
+    normalized: list[str] = []
+    quote: str | None = None
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if char == "\\" and quote != "'":
+            if command.startswith("\r\n", index + 1):
+                index += 3
+                continue
+            if command.startswith("\n", index + 1):
+                index += 2
+                continue
+            normalized.append(command[index : index + 2])
+            index += 2
+            continue
+        if char in {"'", '"'}:
+            if quote is None:
+                quote = char
+            elif quote == char:
+                quote = None
+        normalized.append(char)
+        index += 1
+    return "".join(normalized)
+
+
 def _redact_json(value: object, credential_refs: set[str]) -> object:
     if isinstance(value, dict):
         redacted: dict[str, object] = {}
         for key, item in value.items():
-            if isinstance(key, str) and _SENSITIVE_NAME.search(key):
+            if isinstance(key, str) and _is_sensitive_name(key):
                 secret = _secret_name(key)
                 credential_refs.add(secret)
                 redacted[key] = "{{secrets." + secret + "}}"
@@ -124,7 +183,9 @@ def _parse_form(value: str, credential_refs: set[str]) -> MultipartPart:
         path = content[1:]
         if not path:
             raise _reject()
-        filename = PureWindowsPath(path).name if "\\" in path else PurePosixPath(path).name
+        filename = (
+            PureWindowsPath(path).name if "\\" in path else PurePosixPath(path).name
+        )
         if not filename:
             filename = "uploaded-file"
         return MultipartPart(name=name, value=path, is_file=True, filename=filename)
@@ -137,6 +198,7 @@ def parse_curl(command: str) -> CurlImportResult:
 
     if not isinstance(command, str) or not command.strip():
         raise _reject()
+    command = _remove_line_continuations(command)
     if _contains_shell_control(command):
         raise _reject()
     try:
@@ -151,9 +213,14 @@ def parse_curl(command: str) -> CurlImportResult:
     raw_headers: list[str] = []
     raw_data: list[tuple[str, str]] = []
     raw_forms: list[str] = []
+    redirect_requested = False
     index = 1
     while index < len(tokens):
         token = tokens[index]
+        if token in {"-L", "--location"}:
+            redirect_requested = True
+            index += 1
+            continue
         option, inline_value = _split_option(token)
         kind = _OPTIONS_WITH_VALUE.get(option)
         if kind is None:
@@ -204,7 +271,7 @@ def parse_curl(command: str) -> CurlImportResult:
         if any(char in raw_url for char in "\r\n\t "):
             raise ValueError
         query = tuple(
-            NameValue(name, value, bool(_SENSITIVE_NAME.search(name)))
+            NameValue(name, value, _is_sensitive_name(name))
             for name, value in parse_qsl(split.query, keep_blank_values=True)
         )
     except ValueError:
@@ -218,7 +285,7 @@ def parse_curl(command: str) -> CurlImportResult:
 
     headers: list[NameValue] = []
     for raw_header in raw_headers:
-        if ":" not in raw_header:
+        if ":" not in raw_header or any(char in raw_header for char in "\r\n"):
             raise _reject()
         name, value = raw_header.split(":", 1)
         name = name.strip()
@@ -230,21 +297,41 @@ def parse_curl(command: str) -> CurlImportResult:
 
     body = RequestBody(BodyKind.NONE)
     warnings: list[str] = []
-    content_types = [header.value.lower() for header in headers if header.name.lower() == "content-type"]
+    if redirect_requested:
+        warnings.append(
+            "cURL requested redirects; this import records the intent only. "
+            "Redirects remain disabled until an authorized target policy is reviewed."
+        )
+    content_types = [
+        header.value.lower()
+        for header in headers
+        if header.name.lower() == "content-type"
+    ]
     has_json_type = any("application/json" in value for value in content_types)
-    has_form_type = any("application/x-www-form-urlencoded" in value for value in content_types)
+    has_form_type = any(
+        "application/x-www-form-urlencoded" in value for value in content_types
+    )
 
     if raw_forms:
         if raw_data:
             raise _reject()
         parts = tuple(_parse_form(value, credential_refs) for value in raw_forms)
         if any(part.is_file for part in parts):
-            warnings.append("Multipart file path was retained only as an import hint; select a managed file before execution.")
+            warnings.append(
+                "Multipart file path was retained only as an import hint; select a managed file before execution."
+            )
         body = RequestBody(BodyKind.MULTIPART, parts=parts)
     elif raw_data:
-        if any(kind == "binary" for kind, _ in raw_data) and (len(raw_data) != 1 or raw_forms):
+        if any(kind == "binary" for kind, _ in raw_data) and (
+            len(raw_data) != 1 or raw_forms
+        ):
             raise _reject()
-        if len(raw_data) == 1 and raw_data[0][0] == "binary":
+        if (
+            len(raw_data) == 1
+            and raw_data[0][0] == "binary"
+            and not has_json_type
+            and not has_form_type
+        ):
             body = RequestBody(BodyKind.BINARY, value=raw_data[0][1])
         else:
             data_values = [value for _, value in raw_data]
@@ -255,7 +342,9 @@ def parse_curl(command: str) -> CurlImportResult:
                 except (json.JSONDecodeError, TypeError):
                     raise _reject() from None
                 else:
-                    body = RequestBody(BodyKind.JSON, value=_redact_json(parsed, credential_refs))
+                    body = RequestBody(
+                        BodyKind.JSON, value=_redact_json(parsed, credential_refs)
+                    )
             elif has_form_type:
                 safe_form: list[tuple[str, str]] = []
                 for name, value in parse_qsl(joined, keep_blank_values=True):
@@ -282,4 +371,9 @@ def parse_curl(command: str) -> CurlImportResult:
     except (TypeError, ValueError):
         raise _reject() from None
 
-    return CurlImportResult(request, tuple(warnings), tuple(sorted(credential_refs)))
+    return CurlImportResult(
+        request=request,
+        warnings=tuple(warnings),
+        credential_refs=tuple(sorted(credential_refs)),
+        redirect_requested=redirect_requested,
+    )
