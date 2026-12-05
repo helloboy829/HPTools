@@ -1,7 +1,7 @@
 # HTTP 传输层设计（Transport v1）
 
 - 日期：2026-11-23
-- 状态：待评审
+- 状态：历史原型设计；当前基础层实现以 `docs/development/codex-transport-delivery.md` 为准，完整工作流以 12–14 规格为准。
 - 依据：`docs/03_EXECUTION_ENGINE.md`、`docs/04_DATASET_AND_REQUESTS.md`、`docs/08_SECURITY_AND_RELIABILITY.md`、`docs/09_ROADMAP_AND_ACCEPTANCE.md`
 - 范围：把已冻结的 `RequestStep` 发成真实 HTTP 请求，返回受限响应事实，并把传输失败映射为统一错误类别
 

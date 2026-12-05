@@ -1,0 +1,13 @@
+# Runtime versions verified with the transport tests on Windows / Python 3.11.11.
+# This is a version lock, not a wheelhouse or a hash-verified offline release.
+# Prepare Windows wheels in a controlled build environment before offline install.
+aiohttp==3.13.5
+aiohappyeyeballs==2.7.1
+aiosignal==1.4.0
+attrs==25.1.0
+frozenlist==1.5.0
+multidict==6.1.0
+propcache==0.2.1
+yarl==1.18.3
+idna==3.10
+typing-extensions==4.12.2

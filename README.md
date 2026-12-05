@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有核心 Python 库、数据读取/预览/映射、附件存储、固定请求数回调调度和 cURL 导入。真实 HTTP、批量请求绑定、效果采集包、按时长调度、AI 指标、Web 页面与 Worker 尚未实现，以下架构描述是产品目标。
+**当前状态：** 已有核心 Python 库、数据读取/预览/映射、附件存储、固定请求数回调调度和 cURL 导入；新增独立的单次 HTTP 传输与响应流式落盘基础层（见[交付说明](docs/development/codex-transport-delivery.md)）。批量工作流集成、效果采集包、恢复、按时长调度、AI 指标、Web 页面与 Worker 尚未交付；以下架构描述是产品目标。
 
 ## 文档入口
 
@@ -51,7 +51,13 @@ AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试�
 
 ## 本地开发
 
-需要 Python 3.11 或更高版本。首期基础测试使用标准库：
+需要 Python 3.11 或更高版本。开发环境先安装项目依赖；HTTP 集成测试使用 aiohttp，仅访问本地测试服务：
+
+```sh
+python -m pip install -e .
+```
+
+离线环境需预先准备匹配平台的依赖文件，使用 `--no-index --find-links` 安装，详见[部署说明](docs/07_DEPLOYMENT_OFFLINE.md)；上述开发安装命令不代表离线发行包已可用。
 
 ```powershell
 $env:PYTHONPATH = "src"

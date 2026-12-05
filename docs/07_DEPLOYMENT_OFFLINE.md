@@ -80,6 +80,7 @@ Windows 路径需测试空格、中文、UNC/网络路径策略、盘符和反�
 ## 7. 离线依赖构建与供应链
 
 - Windows 和 Linux 分别生成、校验依赖锁文件，避免把不同平台轮子混用。
+- 当前传输基础层固定 `aiohttp==3.13.5`，并记录 [Windows/Python 3.11 运行依赖版本](../requirements/windows-py311-runtime.txt)。该文件仅为本机已测版本锁，不含 wheel 或制品哈希；Linux 锁、离线 wheelhouse 与干净环境安装验收尚待完成。完整交付范围见[传输说明](development/codex-transport-delivery.md)。
 - 依赖解析在联网的受控构建环境完成，最终安装包需记录源、版本、哈希和许可证清单。
 - 运行环境启动和任务执行不要求公网依赖下载。
 - 如启用本地 tokenizer，额外携带模型词表、配置、版本与哈希；禁止运行时自动下载。普通组件的 HTTP 指标与效果采集不得强制依赖大型模型包。

@@ -15,6 +15,9 @@
 
 ### Added
 
+- Added independent single-attempt aiohttp transport for JSON/form/text/binary/multipart, task-allowlisted assets, explicit target/secret policies, bounded caching with full response consumption, timeout/cancellation and safe error facts. Redirects, environment proxies, cookie accumulation and automatic connection retries are disabled.
+- Added optional streaming response artifacts with known-secret literal redaction across chunk boundaries, hashes, atomic publication and explicit partial state on failure. Run journals, checkpoints, full effect capture/export and workflow integration remain pending.
+- Pinned aiohttp to 3.13.5 and recorded the Windows Python 3.11 runtime dependency versions; Linux/offline delivery validation remains pending.
 - Added the AI-PERF product, architecture, execution, data, package, API/UI, deployment, security, roadmap, and source-workbook specifications.
 - Added versioned task/result package JSON Schema drafts.
 - Added the Python foundation package with explicit runtime paths, validated fixed-concurrency settings, structured errors, and sensitive-field redaction.
@@ -28,8 +31,8 @@
 
 ### Validation
 
-- 125 unit tests pass on Windows with Python 3.11.11; Linux was not run for this revision.
+- The requirements baseline passed 125 unit tests on Windows with Python 3.11.11; the transport delivery adds local HTTP and artifact integration coverage (see its delivery note for the latest count). Linux was not run for this revision.
 - Ruff static checks for src/tests and formatting checks for the two edited cURL files pass; three pre-existing unused imports were removed.
 - All ten JSON Schema drafts pass meta-validation; count/duration/effect and artifact examples pass positive/negative validation vectors. The standalone 1.2 mode policy passes 27 positive/negative vectors, including rejection of performance retries/recovery/answer evaluation and preservation of effect attempt history.
 - Local Markdown links validate. The source material's credential literals were checked to be absent from repository text files.
-- An offline wheel build was recorded for the earlier foundation slice; it was not repeated for this revision.
+- The transport delivery wheel builds locally with --no-deps --no-build-isolation and includes transport/persistence plus the pinned aiohttp dependency metadata. Dependency wheelhouses and installation on a clean offline machine remain unverified.
