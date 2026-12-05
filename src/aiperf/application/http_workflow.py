@@ -1,0 +1,133 @@
+"""Adapt a single workflow attempt to HTTP and optional durable effect artifacts."""
+
+import asyncio
+from dataclasses import asdict
+
+from aiperf.application.serialization import sanitized_request
+from aiperf.errors import AIperfError
+from aiperf.persistence import ResponseCapture
+from aiperf.persistence.capture import _disk_call
+from aiperf.persistence.run_store import RunStore, canonical
+from aiperf.requests import RequestStep
+from aiperf.transport import AiohttpTransport
+from aiperf.workflows import StepResponse, TransactionIdentity, WorkflowSpec
+from aiperf.workflows.models import safe_error_code
+
+
+class HttpWorkflowAttempt:
+    def __init__(
+        self,
+        transport: AiohttpTransport,
+        spec: WorkflowSpec,
+        *,
+        identity: TransactionIdentity,
+        store: RunStore | None = None,
+        capture_limit_bytes: int | None = None,
+        secret_literals: tuple[bytes, ...] = (),
+    ) -> None:
+        self.transport = transport
+        self.spec = spec
+        self.identity = identity
+        self.store = store
+        self.capture_limit_bytes = capture_limit_bytes
+        self.secret_literals = secret_literals
+        self.facts: dict[str, dict] = {}
+
+    async def _record(self, step_id: str, record: dict) -> None:
+        self.facts[step_id] = record
+        if self.store is not None:
+            await _disk_call(
+                self.store.write_step,
+                self.identity.case_id,
+                self.identity.attempt_index,
+                step_id,
+                record,
+            )
+
+    async def __call__(self, step: RequestStep) -> StepResponse:
+        record = {"status": "running", "input": None, "output": None}
+        output = None
+        facts = None
+
+        def observed():
+            record["network_attempted"] = True
+
+        try:
+            if self.store is not None:
+                capture = ResponseCapture(
+                    self.store.root,
+                    max_bytes=self.capture_limit_bytes,
+                    secret_literals=self.secret_literals,
+                )
+                async with capture:
+                    await capture.write(canonical(sanitized_request(step)))
+                record["input"] = asdict(capture.artifact)
+                # Persist intent before network I/O. A crash leaves an uncertain step.
+                await self._record(step.step_id, record)
+                output = ResponseCapture(
+                    self.store.root,
+                    max_bytes=self.capture_limit_bytes,
+                    secret_literals=self.secret_literals,
+                )
+                async with output:
+                    facts = await self.transport.send(
+                        step, response_sink=output.write, request_observer=observed
+                    )
+                record["output"] = asdict(output.artifact)
+            else:
+                facts = await self.transport.send(step, request_observer=observed)
+            record.update(
+                status="completed",
+                http_status=facts.http_status,
+                received_bytes=facts.received_bytes,
+                response_complete=facts.response_complete,
+                elapsed_ms=facts.elapsed_ms,
+            )
+            await self._record(step.step_id, record)
+            needs_json = any(
+                e.step_id == step.step_id and e.source == "json"
+                for e in self.spec.extractions
+            )
+            allowed = next(
+                (
+                    policy.allowed_statuses
+                    for policy in self.spec.policies
+                    if policy.step_id == step.step_id
+                ),
+                range(200, 300),
+            )
+            # Error pages often are not JSON. Preserve the HTTP failure instead
+            # of replacing it with an extraction error before status evaluation.
+            needs_json = needs_json and facts.http_status in allowed
+            body = facts.json_body() if needs_json else None
+            return StepResponse(
+                facts.http_status,
+                facts.headers,
+                body,
+                facts.response_complete,
+                json_available=needs_json,
+            )
+        except BaseException as error:
+            if output is not None and output.artifact is not None:
+                record["output"] = asdict(output.artifact)
+            record.update(
+                status="interrupted"
+                if isinstance(error, asyncio.CancelledError)
+                else "failed",
+                error_code="CANCELLED"
+                if isinstance(error, asyncio.CancelledError)
+                else safe_error_code(error),
+            )
+            if isinstance(error, AIperfError) and error.details:
+                for key in (
+                    "http_status",
+                    "received_bytes",
+                    "response_complete",
+                    "elapsed_ms",
+                ):
+                    if key in error.details:
+                        record[key] = error.details[key]
+            if facts is not None:
+                record["http_status"] = facts.http_status
+            await self._record(step.step_id, record)
+            raise

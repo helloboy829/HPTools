@@ -2,7 +2,7 @@
 
 ## 1. 目的和状态
 
-本文件统一 Windows 和 Linux 的执行语义。2026-12-05 用户明确：效果模式逐用例采集；性能模式复用数据，在固定并发下按请求数或持续时间停止。该要求取代 2026-11-19 的首期仅固定请求数范围。并发硬上限 100、共享 Engine 不变。具体时间窗/算法为建议实现基线；现有 Runner 仅支持固定请求数回调。独立单次 HTTP 与响应落盘基础层已实现，尚未接入批量工作流；duration、完整效果采集/恢复和指标尚未实现。完整流程见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)，本批实现见[传输交付说明](development/codex-transport-delivery.md)。
+本文件统一 Windows 和 Linux 的执行语义。2026-12-05 用户明确：效果模式逐用例采集；性能模式复用数据，在固定并发下按请求数或持续时间停止。该要求取代 2026-11-19 的首期仅固定请求数范围。并发硬上限 100、共享核心不变。旧 FixedConcurrencyRunner 保留回调语义；新的本地 EffectCoordinator/PerformanceCoordinator 已接通真实工作流、效果恢复及 count/duration 循环，两种测量范围可配置。SSE/AI 指标、完整 Run 状态机与跨端包尚未交付。完整流程见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)，本批准确范围见[执行层交付](development/unified-execution-delivery.md)。
 
 ## 2. 运行配置
 

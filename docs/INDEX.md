@@ -20,7 +20,9 @@
 | `docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md` | 2026-12-05 用户澄清、离线页面、批量效果采集、数据复用、按量/时长压测、AI 指标 |
 | `docs/13_REQUEST_IMPORT_AND_WORKFLOWS.md` | 通用 cURL/智能推荐、方言与诊断、上传 ID 关联、上下文隔离、多步骤性能范围 |
 | `docs/14_MODE_POLICIES_AND_RECOVERY.md` | 效果有界重试、断点/失败续跑、性能单次执行、默认完整链路与可调范围 |
-| `docs/15_PARALLEL_DEVELOPMENT.md` | Codex/Claude Code 文件归属、单次工作流/HTTP 接口、首批任务和 CC 启动文本 |
+| `docs/15_PARALLEL_DEVELOPMENT.md` | 历史并行分工；用户已改为 Codex 全部接手，顶部注明生效变更 |
+| `docs/development/unified-execution-delivery.md` | 统一工作流、效果恢复、性能调度与 CLI 的实现范围及验证证据 |
+| `examples/local-execution/README.md` | 当前可运行的本地配置、上传后调用、重试/续跑及性能示例 |
 | `examples/offline-ai-components/README.md` | 相对目录、cURL、JSONL 与显式绑定的脱敏示例 |
 
 ### 协议 Schema

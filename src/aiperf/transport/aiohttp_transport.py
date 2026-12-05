@@ -3,6 +3,10 @@
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import ExitStack
+from dataclasses import asdict, replace
+import hashlib
+import json
+import re
 import socket
 import ssl
 from time import monotonic
@@ -12,7 +16,7 @@ import aiohttp
 
 from aiperf.assets import AssetRecord, AssetStore
 from aiperf.errors import AIperfError
-from aiperf.requests.models import RequestStep
+from aiperf.requests.models import BodyKind, RequestBody, RequestStep
 from aiperf.transport.models import (
     HttpResponseFacts,
     TargetPolicy,
@@ -93,6 +97,61 @@ class AiohttpTransport:
     def closed(self) -> bool:
         return self._closed
 
+    def configuration_facts(self) -> dict:
+        """Immutable non-secret configuration used to validate local recovery."""
+        return {
+            "allowed_origins": self._target_policy.allowed_origins,
+            "authorization_acknowledged": self._target_policy.authorization_acknowledged,
+            "limits": asdict(self._limits),
+            "base_url": self._base_url,
+            "credential_names": sorted(self._secrets),
+            "assets": {
+                key: asdict(value) for key, value in sorted(self._assets.items())
+            },
+            "custom_ca_sha256": sorted(
+                hashlib.sha256(cert).hexdigest()
+                for cert in self._ssl_context.get_ca_certs(binary_form=True)
+            )
+            if self._ssl_context is not None
+            else None,
+        }
+
+    def capture_secret_literals(self) -> tuple[bytes, ...]:
+        """Known literal and JSON-escaped credential forms for artifact redaction."""
+        values = set()
+        for secret in self._secrets.values():
+            if secret:
+                values.add(secret.encode("utf-8"))
+                values.add(json.dumps(secret, ensure_ascii=True)[1:-1].encode("ascii"))
+                values.add(json.dumps(secret, ensure_ascii=False)[1:-1].encode("utf-8"))
+        return tuple(sorted(values))
+
+    async def validate_steps(self, steps: tuple[RequestStep, ...]) -> None:
+        """Offline target/credential preflight before any workflow is dispatched."""
+        from aiperf.transport.render import resolve_text
+
+        def check(value):
+            if isinstance(value, str):
+                for match in re.finditer(
+                    r"\{\{secrets\.[A-Za-z_][A-Za-z0-9_]*\}\}", value
+                ):
+                    resolve_text(match.group(), self._secrets)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    check(item)
+            elif isinstance(value, (tuple, list)):
+                for item in value:
+                    check(item)
+
+        for step in steps:
+            check(asdict(step))
+            prepare_request(
+                replace(step, body=RequestBody(BodyKind.NONE)),
+                target_policy=self._target_policy,
+                base_url=self._base_url,
+                secrets=self._secrets,
+            )
+
     async def close(self) -> None:
         self._closed = True
         if self._session is not None:
@@ -140,6 +199,7 @@ class AiohttpTransport:
         step: RequestStep,
         *,
         response_sink: ChunkSink | None = None,
+        request_observer: Callable[[], None] | None = None,
     ) -> HttpResponseFacts:
         """Read to HTTP EOF, or fail explicitly; cache limits never stop the clock."""
 
@@ -216,6 +276,8 @@ class AiohttpTransport:
                 # Also bound asynchronous sink work; ClientTimeout alone only
                 # covers aiohttp's I/O, not time spent awaiting the caller's sink.
                 async with asyncio.timeout(total):
+                    if request_observer is not None:
+                        request_observer()
                     async with session.request(
                         prepared.method,
                         prepared.url,

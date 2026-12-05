@@ -1,0 +1,63 @@
+# 统一执行层与本地 CLI 交付
+
+基线 `30ecc71`。用户结束 CC 协作后由 Codex 全部接手；仓库中没有 CC 遗留实现，本批补齐 workflows/application/run_store/CLI。原并行任务书保留为历史，顶部已注明新的所有权。
+
+## 本批可用能力
+
+1. **工作流**：严格定义校验、前序响应命名变量、JSON Pointer/唯一响应头提取、原生 JSON 类型与显式 json_string 转换、按索引保留重复 query/header/form/multipart、多附件顺序，以及 text/binary 整值绑定。目标位置必须在模板中存在，不自动创建中间容器。绑定/提取失败后跳过后续步骤，不串用其他用例的 ID，不修改模板/数据集。
+2. **真实执行**：复用 aiohttp 单次传输；上传受管理附件、提取 ID、绑定业务调用。每 attempt 独立上下文，事务总超时与上游取消传播；不在工作流/传输层重试。
+3. **效果**：逐步骤保存实际业务输入与完整原始输出的去凭据产物，保存失败输出、SHA-256、完整性与 attempt/step 关联。答案质量始终 NOT_EVALUATED，不把 HTTP 成功当答案正确。
+4. **重试/恢复**：显式有界重试（含首发 1..100 次、固定/指数退避、最长间隔 86400 秒）、按可重试类别配置；从头重放须明确允许。SQLite 先记录 attempt/请求意图，提交产物后才提交成功；恢复核对不可变快照、附件和成功产物哈希，跳过成功项、不重置预算/等待时点。OS 文件锁限制每 Run 一个执行者，关闭或进程退出后系统释放。
+5. **失败子 Run**：CLI 显式选择父 Run，验证用例/工作流/目标相符后只执行失败/未完成项；新预算、parent/root、父快照摘要及来源 attempt 保留，原记录不覆盖。
+6. **性能**：并发 1..100；count/duration 严格二选一、数据循环、case/request/cycle 关联、失败占计划次数、不补成功数、到时停派发、有界收尾。只保存轻量事实，计数和基础事务吞吐不依赖正文采集，不做 expected/答案内容判断。HTTP 失败的完整响应仍消费到结束。
+7. **测量范围**：默认 end_to_end；call_only 明确准备/业务分界、用户确认 ID 可复用、保守 TTL。逐用例准备结果只在内存隔离保存，准备次数/耗时单列。准备失败阻止正式派发，到期明确停止，不自动补传/刷新，不跨 Run 缓存 ID。
+8. **入口**：`python -m aiperf run/resume/rerun-failed/inspect`，安装后也可用 `aiperf` 命令。本地 JSON 配置解析拒绝未知字段/重复键、限制配置大小/用例数，附件显式绑定且相对配置目录校验。凭据从本机环境按名字注入，可配置内部 CA，错误输出不回显异常原文。
+
+运行步骤、完整配置、重试及性能改法见[本地执行示例](../../examples/local-execution/README.md)。示例使用 `.invalid` 与未确认授权标记，必须按真实已授权接口修改后才能发送。数据格式由已有 Reader 支持 CSV/JSON/JSONL；CLI 初版按 max_cases 限额将用例载入内存，附件/响应流式处理。
+
+## 核心 API 和文件
+
+```python
+from aiperf.workflows import WorkflowSpec, WorkflowRunner, StepBinding, ResponseExtraction
+from aiperf.application import EffectCoordinator, RetryPolicy
+from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
+from aiperf.persistence.run_store import RunStore
+```
+
+调用边界保持 `send_step(RequestStep) -> StepResponse`；WorkflowRunner 不导入 HTTP/Web/数据库。`HttpWorkflowAttempt` 负责传输与可选产物，协调器负责模式策略，RunStore 负责本地持久化。旧 FixedConcurrencyRunner 保留原 API，无须把运行模式强塞进旧配置。
+
+主要新增文件为 `workflows/{models,binding,runner}.py`、`application/{serialization,http_workflow,policies,effect,performance}.py`、`persistence/run_store.py`、`cli.py`、`__main__.py`；新增四个测试文件及完整合成配置。已有 transport 增加安全配置事实、已知秘密字面量和请求开始观察点，供恢复校验/产物脱敏/请求计数使用；原单次 HTTP API 保持兼容。
+
+## 持久化与计量边界
+
+- 本地格式是 `aiperf-local/1`；效果/性能快照分别标记 `aiperf-local-effect/1`、`aiperf-local-performance/1`。这是直接执行配置和本地 SQLite，不是 1.0/1.1/1.2 ZIP 兼容实现，不接受任务 ZIP 后自动运行。
+- `workspace/assets/` 存内容寻址附件；`workspace/runs/<run_id>/run.sqlite3` 存 metadata/attempts/steps；`responses/<UUID>.bin` 存输入/输出。产物身份/大小/哈希由记录关联，不根据文件名顺序配对。崩溃后未提交的孤立文件不能当成功；自动清理尚未实现。
+- 已提交成功记录及产物在恢复前校验；损坏时停止并报告 CHECKPOINT_INVALID，不因本地文件丢失自动重新调用模型。snapshot/数据/目标/超时/重试策略变化则拒绝同 Run 恢复；新配置应创建新 Run。
+- 中断 attempt 保留为 interrupted，不假定外部未生效；只有显式允许从头重放且仍有预算才继续。当前不从失败步骤恢复，也不跨 attempt 复用上传 ID，不承诺远端恰好执行一次。手动失败重跑命令本身是用户显式发起的新执行。
+- 重试类别初版支持连接错误/超时/重置、事务超时、DNS、HTTP_429 和明确 HTTP_5xx；拒绝将认证/映射/本地写盘等稳定配置错误配置为重试。尚未读取 Retry-After 或支持任意业务错误码。
+- 产物屏蔽已知凭据的字面量和 JSON 转义形式；快照拒绝明文认证字段/已注入秘密。不是任意隐私识别器，URL 编码/外部新凭据及业务敏感信息仍需独立导出策略。
+- 性能的 HTTP 次数在通过本地构建/附件校验后、进入 HTTP 客户端尝试时计数；取消可能发生于连接池/建连/上传阶段，因此不等于服务端必然收到的次数。逻辑事务、步骤尝试与准备请求分开。
+- duration 从正式调度开始计时，准备阶段排除；到点停止**新事务派发**，既有串行事务可在收尾期限内继续后续步骤。call_only 的 TTL 在准备响应提取结束后起算，每个正式步骤发送前检查；这是调用方配置的保守窗口，不代表已向目标服务验证有效期。
+- `transactions_per_second = 正常完成事务数 / 正式开始到收尾结束的秒数`，完成数含 HTTP/协议失败，取消单列；正文按解压后字节计数。事务耗时包含工作流绑定/提取，正式窗口含调度与 SQLite 记录开销。尚未校准负载生成端瓶颈，不能据此承诺极高吞吐准确性。
+- 正文消费完成不等于 SSE 正常结束。TTFT 明确返回不可测原因 `protocol_adapter_not_configured`，不以首字节或完整响应耗时冒充；token/ITL/百分位聚合待后续实现。
+- inspect 在运行目录无其它执行者时读取轻量事实，不输出正文；本批摘要由 CLI 输出，尚未提供历史聚合报告服务。失败子 Run 的初版从匹配源用例集选取失败项；跨父/子 Run 合并、子 Run 再次分叉与多级筛选体验仍需扩展。
+
+## 验证证据
+
+Windows / Python 3.11.11 / aiohttp 3.13.5：202 项测试通过（上一版 167 项，本批新增 35 项），ResourceWarning 作为错误；全仓 src/tests Ruff 静态检查通过，本批 19 个 Python 文件格式检查通过。
+
+已在本地使用 `pip wheel . --no-deps --no-build-isolation --wheel-dir dist` 构建 wheel，验证新增模块及 `aiperf = aiperf.cli:main` 入口元数据。生成物在被忽略的 dist 目录；这不代表包含依赖、Vue 或完整离线发行包。
+
+```powershell
+$env:PYTHONPATH = 'src'
+& '.\.venv\Scripts\python.exe' -W error::ResourceWarning -m unittest discover -s tests/unit -q
+& 'D:\software\conda\envs\llamafactory\python.exe' -m ruff check src tests
+```
+
+新增覆盖：并发乱序不串 ID、重复执行不修改模板、Pointer 转义/类型/空值/重复响应头、工作流超时/取消、真实上传/请求/产物、已知秘密脱敏、单执行者、快照和产物篡改拒绝、成功项不重放、预算耗尽不重置、等待重试时取消/恢复、采集超限不发网络、失败子 Run/CLI 往返、count 循环/失败不补数、duration 收尾取消、call_only 准备失败与过期、不评 expected。测试只访问 127.0.0.1 随机端口。
+
+本批为 Windows 实测；Linux 源码分支未运行验证，OS 锁的 POSIX 分支及进程强制退出/断电演练仍需在目标平台执行。原依赖版本未变，不新增服务端/前端运行依赖。
+
+## 后续开发顺序与未交付内容
+
+下一批先补标准效果采集 ZIP/本地导出恢复、Run 总磁盘配额、记录/汇总与协议版本，再增加 cURL 混合文档解析与映射推荐。之后接管理 API + 离线 Vue 页面、SSE/AI 指标、Linux ZIP Worker 与干净环境离线验证。异步轮询、输出文件下载、动态认证、复杂会话和远端 ID 复用策略按真实接口适配；不在本批伪装为通用已支持能力。

@@ -1,0 +1,2 @@
+{"case_id":"case-001","values":{"question":"请概括这份合成测试文件的内容","document":"assets/example.txt"}}
+{"case_id":"case-002","values":{"question":"请列出文件中的两个测试目标","document":"assets/example.txt"}}

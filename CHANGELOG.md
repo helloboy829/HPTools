@@ -2,6 +2,15 @@
 
 ## [Unreleased] - 2026-12-05
 
+### Local execution delivery
+
+- Codex took over all remaining development after the user ended Claude Code collaboration; the earlier ownership table is historical.
+- Added validated workflow bindings/extractions, isolated serial transactions, HTTP adaptation and durable effect inputs/outputs with per-attempt/step history.
+- Added bounded effect retries, exclusive local run ownership, snapshot/artifact verification on resume and linked failed-case child runs. No semantic answer evaluation or automatic remote ID reuse across attempts.
+- Added performance count/duration cycling, bounded draining, exact step-attempt counts and configurable end-to-end/call-only scope with explicit preparation/reuse/expiry settings; no retries or body capture.
+- Added versioned local JSON configuration, Python CLI and runnable synthetic upload-then-call examples. Standard ZIP/capture export, SSE/token metrics, UI and Worker remain pending; see the unified delivery note for validation and limitations.
+- Validation: 202 tests pass on Windows/Python 3.11.11 with ResourceWarning treated as errors; src/tests Ruff checks and formatting for the 19 delivery Python files pass. Linux has not been validated.
+
 ### Requirement alignment
 
 - Clarified the offline Python/Conda deployment: build Vue outside the isolated network and ship all static resources; no Node.js, CDN or online tokenizer download at runtime.

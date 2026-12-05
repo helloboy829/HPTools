@@ -24,10 +24,12 @@ class CaptureError(AIperfError):
         )
 
 
-async def _disk_call(operation: Callable[..., _T], *args: object) -> _T:
+async def _disk_call(
+    operation: Callable[..., _T], *args: object, **kwargs: object
+) -> _T:
     """Finish an in-progress disk operation before cancellation can close its file."""
 
-    task = asyncio.create_task(asyncio.to_thread(operation, *args))
+    task = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:

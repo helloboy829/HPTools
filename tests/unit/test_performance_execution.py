@@ -1,0 +1,170 @@
+from dataclasses import replace
+from time import monotonic
+import unittest
+from unittest.mock import patch
+
+from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
+from aiperf.persistence.run_store import RunStore, RunStoreError
+from tests.unit import test_effect_execution as fixtures
+
+
+class PerformanceExecutionTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = fixtures.EffectExecutionTests.asyncSetUp
+    asyncTearDown = fixtures.EffectExecutionTests.asyncTearDown
+    upload = fixtures.EffectExecutionTests.upload
+    call = fixtures.EffectExecutionTests.call
+    transport = fixtures.EffectExecutionTests.transport
+    cases = fixtures.EffectExecutionTests.cases
+
+    def prepared_spec(self):
+        # Managed file IDs are normally supplied by the CLI's explicit asset import.
+        return self.spec
+
+    async def test_count_cycles_cases_records_actual_steps_and_never_retries(self):
+        self.flaky = True
+        config = PerformanceConfig(2, 2, 2, request_count=5)
+        with RunStore(self.root / "perf") as store:
+            result = await PerformanceCoordinator(
+                self.prepared_spec(), self.transport(), store, config
+            ).run("perf", self.cases())
+            self.assertEqual(result.scheduled_count, 5)
+            self.assertEqual(result.completed_count, 5)
+            self.assertEqual(result.failed_count, 2)
+            self.assertEqual(result.success_count, 3)
+            self.assertEqual(result.http_requests, 10)
+            self.assertLessEqual(result.max_in_flight, 2)
+            self.assertIsNone(result.ttft_ms)
+            records = store.records()
+            self.assertEqual(sorted(r["cycle_index"] for r in records), [0, 0, 1, 1, 2])
+            self.assertEqual(
+                sorted(r["source_case_id"] for r in records), ["0", "0", "0", "1", "1"]
+            )
+            self.assertFalse((store.root / "responses").exists())
+            self.assertNotIn("synthetic-secret", str(records))
+            self.assertNotIn("answer", str(records))
+            with self.assertRaises(RunStoreError):
+                await PerformanceCoordinator(
+                    self.spec, self.transport(), store, config
+                ).run("perf", self.cases())
+
+    async def test_duration_drains_and_cancels_inflight_without_retry(self):
+        self.block = True
+        config = PerformanceConfig(2, 2, 0.02, duration_seconds=0.03)
+        with RunStore(self.root / "perf") as store:
+            result = await PerformanceCoordinator(
+                self.spec, self.transport(), store, config
+            ).run("perf", self.cases())
+            self.assertEqual(result.stop_reason, "duration")
+            self.assertEqual(result.scheduled_count, 2)
+            self.assertEqual(result.cancelled_count, 2)
+            # The deadline can fall during upload or while awaiting the call.
+            # Count actual client attempts rather than assume all steps started.
+            observed = sum(
+                bool(step.get("network_attempted"))
+                for record in store.records()
+                for step in record["steps"]
+            )
+            self.assertEqual(result.http_requests, observed)
+            self.assertLessEqual(result.http_requests, 4)
+            self.assertLess(result.elapsed_seconds, 1)
+            self.assertEqual(len(store.records()), 2)
+
+    async def test_call_only_prepares_each_case_once_then_reuses_only_in_memory(self):
+        config = PerformanceConfig(
+            2,
+            2,
+            2,
+            request_count=6,
+            measurement_scope="call_only",
+            call_only_start_step="call",
+            remote_ids_reusable=True,
+            prepared_ttl_seconds=60,
+        )
+        with RunStore(self.root / "perf") as store:
+            result = await PerformanceCoordinator(
+                self.spec, self.transport(), store, config
+            ).run("perf", self.cases())
+            self.assertEqual(result.preparation_http_requests, 2)
+            self.assertEqual(result.http_requests, 6)
+            self.assertEqual(result.measurement_scope, "call_only")
+            self.assertEqual(self.calls.count("upload"), 2)
+            self.assertEqual(len(self.calls), 8)
+            self.assertNotIn("remote-", str(store.records()))
+
+    async def test_preparation_failure_prevents_formal_load_and_is_not_retried(self):
+        from aiperf.workflows import ResponseExtraction
+
+        spec = replace(
+            self.spec,
+            extractions=(ResponseExtraction("upload", "file_id", "/missing"),),
+        )
+        config = PerformanceConfig(
+            1,
+            2,
+            2,
+            request_count=5,
+            measurement_scope="call_only",
+            call_only_start_step="call",
+            remote_ids_reusable=True,
+            prepared_ttl_seconds=60,
+        )
+        with RunStore(self.root / "perf") as store:
+            result = await PerformanceCoordinator(
+                spec, self.transport(), store, config
+            ).run("perf", self.cases())
+            self.assertEqual(result.stop_reason, "preparation_failed")
+            self.assertEqual(result.scheduled_count, 0)
+            self.assertEqual(result.preparation_http_requests, 1)
+            self.assertEqual(self.calls, ["upload"])
+
+    async def test_performance_ignores_expected_answer_contents(self):
+        data = (replace(self.cases(1)[0], expected={"answer": "deliberately-wrong"}),)
+        with RunStore(self.root / "perf") as store:
+            result = await PerformanceCoordinator(
+                self.spec,
+                self.transport(),
+                store,
+                PerformanceConfig(1, 2, 2, request_count=1),
+            ).run("perf", data)
+            self.assertEqual(result.success_count, 1)
+
+    async def test_expired_preparation_stops_without_refreshing_uploads(self):
+        config = PerformanceConfig(
+            1,
+            2,
+            2,
+            request_count=100,
+            measurement_scope="call_only",
+            call_only_start_step="call",
+            remote_ids_reusable=True,
+            prepared_ttl_seconds=60,
+        )
+        with RunStore(self.root / "perf") as store:
+
+            def clock():
+                history = store.attempts("prepare-1")
+                return monotonic() + (
+                    3600 if history and history[-1]["status"] == "completed" else 0
+                )
+
+            # Advance the coordinator clock after preparation is committed.
+            # Microsecond TTLs depend on Windows clock resolution and are flaky.
+            with patch("aiperf.application.performance.monotonic", side_effect=clock):
+                result = await PerformanceCoordinator(
+                    self.spec, self.transport(), store, config
+                ).run("perf", self.cases(1))
+            self.assertEqual(result.stop_reason, "prepared_context_expired")
+            self.assertEqual(result.scheduled_count, 0)
+            self.assertEqual(self.calls, ["upload"])
+
+    def test_reject_invalid_scope_or_stop_policy(self):
+        for kwargs in (
+            {},
+            {"request_count": 1, "duration_seconds": 1},
+            {"request_count": True},
+            {"duration_seconds": -1},
+            {"request_count": 1, "measurement_scope": "call_only"},
+            {"request_count": 1, "remote_ids_reusable": True},
+        ):
+            with self.assertRaises(ValueError):
+                PerformanceConfig(1, 1, 1, **kwargs)

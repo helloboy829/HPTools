@@ -1,5 +1,7 @@
 # 15 Codex 与 Claude Code 并行开发分工
 
+> 2026-12-05 用户调整：CC 不再参与，后续全部由 Codex 接手，包括 workflows 及原 CC 测试范围。以下文件归属和启动文本仅保留历史；不再阻止 Codex 修改这些模块。当前接手计划见 [统一开发计划](development/unified-execution-plan.md)。
+
 ## 1. 本轮目标与责任
 
 本轮先交付可验证的后端执行链路：单接口和“上传 → 提取 ID → 调用业务接口”。Claude Code（下称 CC）负责请求绑定、响应提取、单次工作流；Codex 负责真实 HTTP、受控附件读取、结果持久化，以及后续效果重试/检查点协调。Windows/Linux 共享核心，页面和 Worker 在闭环后接入。

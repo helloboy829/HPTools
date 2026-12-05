@@ -1,0 +1,57 @@
+{
+  "format": "aiperf-local/1",
+  "test_kind": "effect",
+  "run_id": "effect-example",
+  "dataset": {"path": "cases.jsonl", "format": "jsonl", "max_cases": 1000},
+  "target": {
+    "allowed_origins": ["https://authorized-api.example.invalid"],
+    "base_url": "https://authorized-api.example.invalid",
+    "authorization_acknowledged": false
+  },
+  "limits": {
+    "connect_timeout_seconds": 10,
+    "total_timeout_seconds": 120,
+    "max_response_cache_bytes": 1048576,
+    "max_response_bytes": 16777216,
+    "max_connections": 4
+  },
+  "credential_env": {"API_KEY": "AIPERF_API_KEY"},
+  "asset_inputs": [{"field": "document", "max_bytes": 16777216}],
+  "workflow": {
+    "request": {
+      "steps": [
+        {
+          "step_id": "upload", "name": "文件上传", "method": "POST", "url": "/files/upload",
+          "headers": [{"name": "Authorization", "value": "{{secrets.API_KEY}}", "sensitive": true}],
+          "body": {"kind": "multipart", "parts": [
+            {"name": "file", "value": "bind-managed-asset", "is_file": true, "filename": "example.txt"},
+            {"name": "user", "value": "offline-tester"}
+          ]}
+        },
+        {
+          "step_id": "call", "name": "业务调用", "method": "POST", "url": "/workflows/run",
+          "headers": [{"name": "Authorization", "value": "{{secrets.API_KEY}}", "sensitive": true}],
+          "body": {"kind": "json", "value": {
+            "inputs": {
+              "question": "",
+              "document": {"type": "document", "transfer_method": "local_file", "upload_file_id": ""}
+            },
+            "response_mode": "blocking", "user": "offline-tester"
+          }}
+        }
+      ]
+    },
+    "bindings": [
+      {"step_id": "upload", "source_pointer": "/values/document", "target_kind": "multipart", "target_index": 0},
+      {"step_id": "call", "source_pointer": "/values/question", "target_kind": "json_body", "target_pointer": "/inputs/question"},
+      {"step_id": "call", "source_step": "upload", "source_name": "file_id", "source_pointer": "", "target_kind": "json_body", "target_pointer": "/inputs/document/upload_file_id"}
+    ],
+    "extractions": [{"step_id": "upload", "name": "file_id", "pointer": "/id", "value_type": "string"}]
+  },
+  "effect": {
+    "transaction_timeout_seconds": 180,
+    "capture_limit_bytes": 16777216,
+    "concurrency": 1,
+    "retry": {"max_attempts": 1}
+  }
+}
