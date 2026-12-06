@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from aiperf.cli import main
 from aiperf.persistence.run_store import RunStore, RunStoreError
+from aiperf.web.history import History
 
 WEB_INSTALLED = all(find_spec(name) for name in ("fastapi", "uvicorn", "httpx2"))
 
@@ -97,6 +98,25 @@ class HistoryConnectionTests(TestCase):
                     with self.assertRaises(RunStoreError):
                         reader.set_status("completed")
                 self.assertEqual(writer.status(), "running")
+
+    def test_event_snapshot_is_safe_and_rebuilds_from_the_journal(self):
+        with TemporaryDirectory(prefix="event-snapshot-") as temporary:
+            root = Path(temporary) / "runs" / "run-1"
+            with RunStore(root) as writer:
+                writer.initialize(
+                    {
+                        "run_id": "run-1",
+                        "format": "aiperf-local-effect/1",
+                        "cases": [{"case_id": "case-1", "ordinal": 1}],
+                    },
+                    resume=False,
+                )
+                writer.set_status("completed")
+
+            snapshot = History(Path(temporary)).event_snapshot("run-1")
+            self.assertEqual(snapshot["status"], "completed")
+            self.assertEqual(snapshot["data"]["case_count"], 1)
+            self.assertNotIn("cases", snapshot)
 
 
 @skipUnless(WEB_INSTALLED, "requires the web and web-test extras")

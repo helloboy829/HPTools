@@ -5,6 +5,7 @@
 ### Local execution delivery
 
 - Codex took over all remaining development after the user ended Claude Code collaboration; the earlier ownership table is historical.
+- Added a read-only WebSocket run event stream at `/api/v1/runs/{run_id}/events`. Events are rebuilt from the SQLite journal, expose only safe progress projections, use monotonic sequence numbers and close after terminal status.
 - Added validated workflow bindings/extractions, isolated serial transactions, HTTP adaptation and durable effect inputs/outputs with per-attempt/step history.
 - Added bounded effect retries, exclusive local run ownership, snapshot/artifact verification on resume and linked failed-case child runs. No semantic answer evaluation or automatic remote ID reuse across attempts.
 - Added performance count/duration cycling, bounded draining, exact step-attempt counts and configurable end-to-end/call-only scope with explicit preparation/reuse/expiry settings; no retries or body capture.

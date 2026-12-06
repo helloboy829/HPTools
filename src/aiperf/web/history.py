@@ -131,3 +131,48 @@ class History:
             "ttft_ms": summary["ttft_ms"],
             "ttft_unavailable_reason": summary["ttft_unavailable_reason"],
         }
+
+    def event_snapshot(self, run_id: str) -> dict:
+        """Return a safe, lightweight projection for the run event stream."""
+        with RunStore.open_history(self._run_dir(run_id)) as store:
+            status = store.status()
+            summary = summarize(store)
+
+        if summary["run_id"] != run_id:
+            raise RunStoreError("CHECKPOINT_INVALID", "run_identity_mismatch")
+
+        if summary["test_kind"] == "effect":
+            completed = summary["completed_cases"] + summary["failed_cases"]
+            data = {
+                "test_kind": "effect",
+                "scheduled": summary["case_count"] - summary["not_started_cases"],
+                "completed": completed,
+                "success": summary["completed_cases"],
+                "failed": summary["failed_cases"],
+                "in_flight": 0,
+                "case_count": summary["case_count"],
+                "completed_cases": summary["completed_cases"],
+                "failed_cases": summary["failed_cases"],
+                "interrupted_cases": summary["interrupted_cases"],
+                "not_started_cases": summary["not_started_cases"],
+                "total_attempts": summary["total_attempts"],
+                "http_requests": summary["http_requests"],
+            }
+        else:
+            scheduled = summary["scheduled_count"]
+            completed = summary["completed_count"]
+            data = {
+                "test_kind": "performance",
+                "scheduled": scheduled,
+                "completed": completed,
+                "success": summary["success_count"],
+                "failed": summary["failed_count"],
+                "in_flight": max(0, scheduled - completed - summary["cancelled_count"]),
+                "scheduled_count": scheduled,
+                "completed_count": completed,
+                "success_count": summary["success_count"],
+                "failed_count": summary["failed_count"],
+                "cancelled_count": summary["cancelled_count"],
+                "http_requests": summary["http_requests"],
+            }
+        return {"run_id": run_id, "status": status, "data": data}

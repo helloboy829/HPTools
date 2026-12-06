@@ -2,13 +2,21 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import (
+    Depends,
+    FastAPI,
+    Query,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi import Path as ApiPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -284,6 +292,72 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
             return error(503, "REPORT_UNAVAILABLE", "当前无法读取这份报告。")
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
             return error(503, "REPORT_UNAVAILABLE", "当前无法读取这份报告。")
+
+    @app.websocket("/api/v1/runs/{run_id}/events")
+    async def run_events(websocket: WebSocket, run_id: RunId):
+        origin = websocket.headers.get("origin")
+        host = websocket.headers.get("host")
+        if origin != f"http://{host}":
+            await websocket.close(code=1008)
+            return
+        try:
+            await asyncio.to_thread(history.event_snapshot, run_id)
+        except FileNotFoundError:
+            await websocket.close(code=1008)
+            return
+        except EFFECT_READ_ERRORS:
+            await websocket.close(code=1011)
+            return
+
+        await websocket.accept()
+        last_snapshot = None
+        sequence = 0
+
+        async def emit(event_type: str, data: dict) -> None:
+            nonlocal sequence
+            sequence += 1
+            await websocket.send_json(
+                {
+                    "type": event_type,
+                    "run_id": run_id,
+                    "sequence": sequence,
+                    "at_utc": datetime.now(timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z"),
+                    "data": data,
+                }
+            )
+
+        try:
+            while True:
+                try:
+                    snapshot = await asyncio.to_thread(history.event_snapshot, run_id)
+                except FileNotFoundError:
+                    await websocket.close(code=1008)
+                    return
+                except EFFECT_READ_ERRORS:
+                    await emit("run.warning", {"code": "RUN_UNAVAILABLE"})
+                    await websocket.close(code=1011)
+                    return
+
+                if snapshot != last_snapshot:
+                    previous = last_snapshot
+                    last_snapshot = snapshot
+                    if previous is None or snapshot["status"] != previous["status"]:
+                        await emit("run.state_changed", {"status": snapshot["status"]})
+                    await emit("run.progress", snapshot["data"])
+                    if snapshot["status"] in {
+                        "completed",
+                        "failed",
+                        "cancelled",
+                        "interrupted",
+                    }:
+                        await emit("run.finished", snapshot["data"])
+                        await websocket.close(code=1000)
+                        return
+                await asyncio.sleep(0.25)
+        except WebSocketDisconnect:
+            return
 
     @app.get("/api/v1/runs/{run_id}/effect/cases")
     def effect_cases(
