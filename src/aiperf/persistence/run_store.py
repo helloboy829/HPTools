@@ -255,19 +255,60 @@ class RunStore:
             )
 
     def records(self) -> list[dict]:
+        return list(self.iter_records())
+
+    def iter_records(self):
         with self._transaction() as db:
-            rows = db.execute(
+            cursor = db.execute(
                 "SELECT case_id,attempt_index,step_id,record FROM steps ORDER BY case_id,attempt_index,rowid"
-            ).fetchall()
-        return [
-            dict(
-                case_id=case_id,
-                attempt_index=index,
-                step_id=step_id,
-                **json.loads(record),
             )
-            for case_id, index, step_id, record in rows
-        ]
+            while rows := cursor.fetchmany(128):
+                for case_id, index, step_id, record in rows:
+                    data = json.loads(record)
+                    if set(data) & {"case_id", "attempt_index", "step_id"}:
+                        raise RunStoreError(
+                            "CHECKPOINT_INVALID", "conflicting_record_identity"
+                        )
+                    yield dict(
+                        case_id=case_id, attempt_index=index, step_id=step_id, **data
+                    )
+
+    def iter_attempts(self):
+        keys = (
+            "case_id",
+            "attempt_index",
+            "status",
+            "error_code",
+            "started_utc",
+            "finished_utc",
+            "next_retry_utc",
+        )
+        with self._transaction() as db:
+            cursor = db.execute(
+                "SELECT case_id,attempt_index,status,error_code,started_utc,finished_utc,next_retry_utc FROM attempts ORDER BY case_id,attempt_index"
+            )
+            while rows := cursor.fetchmany(128):
+                for row in rows:
+                    yield dict(zip(keys, row))
+
+    def status(self) -> str:
+        with self._transaction() as db:
+            row = db.execute("SELECT value FROM metadata WHERE key='status'").fetchone()
+        return row[0] if row else "unknown"
+
+    def save_summary(self, summary: dict) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO metadata VALUES ('summary',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (canonical(summary).decode(),),
+            )
+
+    def saved_summary(self) -> dict | None:
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT value FROM metadata WHERE key='summary'"
+            ).fetchone()
+        return json.loads(row[0]) if row else None
 
     def verify_completed_artifacts(self, case_id: str, index: int) -> None:
         with self._transaction() as db:

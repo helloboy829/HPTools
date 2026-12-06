@@ -15,7 +15,7 @@
 | 用例需要稳定身份、顺序、来源记录和可定位的导入诊断 | 输入可包含多轮文本、结构化 JSON、图片/文档/视频等附件，expected 可能是异构结构 |
 | 性能结果应区分计划请求、网络尝试、传输/HTTP/业务状态，并记录明确指标口径 | 性能项目选择固定请求数、固定并发、定时长或阶梯并发，重试/冷却/样本复用也不同 |
 
-**AI-PERF 当前首期边界（2026-12-05 更正）：** 用户明确效果输入输出采集/导出与同数据集循环的性能测试；性能支持固定并发下按请求数或持续时间停止，详见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。Reader v1 实现 CSV/JSON/JSONL，AssetStore 已有流式内容寻址基础；真实执行、采集、duration 和 UI 尚未实现。组件清单/XLSX/XLS、映射持久化、Asset 生命周期及固定 RPS/阶梯负载仍单独排期。
+**AI-PERF 当前首期边界（2026-12-05 更正）：** 用户明确效果输入输出采集/导出与同数据集循环的性能测试；性能支持固定并发下按请求数或持续时间停止，详见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。Reader v1 实现 CSV/JSON/JSONL，AssetStore 已有流式内容寻址基础；本地真实执行、效果恢复/采集包、性能 count/duration 与百分位已实现（2026-12-06 状态），UI 仍待开发，见[采集与报告交付](development/capture-report-delivery.md)。组件清单/XLSX/XLS、映射持久化、Asset 生命周期及固定 RPS/阶梯负载仍单独排期。
 
 ### 1.2 本次检查资料的类型与证据边界
 

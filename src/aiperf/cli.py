@@ -193,6 +193,7 @@ def load_job(path: Path, workspace: Path):
                 "transaction_timeout_seconds",
                 "capture_limit_bytes",
                 "concurrency",
+                "max_capture_bytes",
             },
         )
         retry = dict(settings["retry"])
@@ -300,24 +301,80 @@ async def execute_job(
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="AI-PERF local offline API execution")
-    parser.add_argument("command", choices=("run", "resume", "rerun-failed", "inspect"))
+    parser.add_argument(
+        "command",
+        choices=(
+            "run",
+            "resume",
+            "rerun-failed",
+            "inspect",
+            "summary",
+            "export-capture",
+            "validate-capture",
+        ),
+    )
     parser.add_argument("--config", type=Path)
-    parser.add_argument("--workspace", type=Path, required=True)
+    parser.add_argument("--workspace", type=Path)
     parser.add_argument("--run-id")
     parser.add_argument("--parent-run-id")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--package", type=Path)
+    parser.add_argument("--limits", type=Path)
+    parser.add_argument("--include-assets", action="store_true")
+    parser.add_argument("--allow-missing", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if not args.workspace.is_absolute():
+        if args.command == "validate-capture":
+            from aiperf.packages.common import PackageLimits
+            from aiperf.packages.validation import validate_capture
+
+            if (
+                args.package is None
+                or args.limits is None
+                or not args.limits.is_absolute()
+            ):
+                raise ValueError(
+                    "validation requires package and absolute limits paths"
+                )
+            result = validate_capture(
+                args.package, PackageLimits(**read_json(args.limits))
+            )
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
+        if args.workspace is None or not args.workspace.is_absolute():
             raise ValueError("workspace must be an absolute path")
-        if args.command == "inspect":
+        if args.command in {"inspect", "summary", "export-capture"}:
             from aiperf.workflows.models import identifier
 
             identifier(args.run_id)
             if not (args.workspace / "runs" / args.run_id / "run.sqlite3").is_file():
                 raise ValueError("run is unavailable")
             with RunStore(args.workspace / "runs" / args.run_id) as store:
-                # Lightweight facts only. The command never reads business artifacts.
-                result = {"records": store.records()}
+                if args.command == "summary":
+                    from aiperf.reporting import summarize
+
+                    result = summarize(store)
+                elif args.command == "export-capture":
+                    from aiperf.packages import PackageLimits, export_capture
+
+                    if (
+                        args.output is None
+                        or args.limits is None
+                        or not args.limits.is_absolute()
+                    ):
+                        raise ValueError(
+                            "export requires an output and absolute limits path"
+                        )
+                    result = export_capture(
+                        store,
+                        args.output,
+                        PackageLimits(**read_json(args.limits)),
+                        include_assets=args.include_assets,
+                        asset_store=AssetStore(args.workspace / "assets"),
+                        allow_missing=args.allow_missing,
+                    )
+                else:
+                    result = {"records": store.records()}
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if args.config is None:

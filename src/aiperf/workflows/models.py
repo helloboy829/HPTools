@@ -31,6 +31,7 @@ _SAFE_CODES = frozenset(
         "RESPONSE_PARSE_ERROR",
         "CAPTURE_WRITE_ERROR",
         "CAPTURE_TOO_LARGE",
+        "CAPTURE_QUOTA_EXCEEDED",
         "CAPTURE_STATE_ERROR",
         "CAPTURE_PATH_INVALID",
         "ASSET_NOT_FOUND",

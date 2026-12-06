@@ -30,7 +30,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的跨平台测试工具。效果模式从 cURL 草稿和批量数据采集逐条业务输入输出，导出供外网评估；性能模式复用同一数据集，支持按请求数或持续时间执行。用户通过 Windows 浏览器管理任务，也可经堡垒机人工传包到 Linux Docker Worker 独立执行，再回传结果。
 
-当前已有本地 Python CLI：多步骤绑定/提取与真实 HTTP、效果采集/重试/续跑、性能 count/duration 与两种测量范围。页面、标准 ZIP/采集包和 Worker 尚未交付；可运行入口见[本地示例](../examples/local-execution/README.md)，准确范围见[统一执行层交付](development/unified-execution-delivery.md)。多条 cURL 可组成请求草稿，但混合文档智能导入界面仍待开发。
+当前已有本地 Python CLI：多步骤绑定/提取与真实 HTTP、效果采集/重试/续跑、性能 count/duration 与两种测量范围。效果采集 ZIP 1.3、独立校验、只读汇总/性能百分位和 Run 采集字节配额也已实现，见[采集与报告交付](development/capture-report-delivery.md)。页面、可执行任务/结果 ZIP 和 Worker 尚未交付；可运行入口见[本地示例](../examples/local-execution/README.md)，准确范围见[统一执行层交付](development/unified-execution-delivery.md)。多条 cURL 可组成请求草稿，但混合文档智能导入界面仍待开发。
 
 效果关注结果，支持可配置重试、断点和失败续跑；性能只记录真实请求情况，禁止自动重试及答案质量检查。多步性能默认完整链路，也可由用户配置仅业务调用。本地执行使用独立版本配置，不宣称兼容既有 ZIP 协议草案；跨端协议缺口仍见第 15 项。
 

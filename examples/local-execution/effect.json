@@ -51,6 +51,7 @@
   "effect": {
     "transaction_timeout_seconds": 180,
     "capture_limit_bytes": 16777216,
+    "max_capture_bytes": 268435456,
     "concurrency": 1,
     "retry": {"max_attempts": 1}
   }

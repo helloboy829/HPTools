@@ -72,9 +72,9 @@ Worker CLI ──> Package Validator ──> Application Services ──> 同一
 
 2026-12-05 增补：RequestBinding 明确 DatasetCase 到请求目标字段的映射；WorkloadConfig 区分 effect/performance 与 count/duration；同一 DatasetVersion 可供多次 Run 使用。API/CLI 共享这些服务，不分别实现一套采集和统计逻辑。实体关系和当前缺口见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。
 
-上传后调用场景还需要 ResponseExtraction、来源可为前序步骤的 StepBinding，以及每逻辑事务独立的执行上下文。Importer 的结构解析/诊断与推荐界面分离，WorkflowRunner 编排串行步骤并传递验证后的变量，Transport 只处理 HTTP/协议事实；Capture 与 Metrics 同时消费步骤和事务事件。多步骤并发、准备阶段/正式阶段的测量边界见 [13 工作流规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md)，这些执行模块尚未实现。
+上传后调用场景还需要 ResponseExtraction、来源可为前序步骤的 StepBinding，以及每逻辑事务独立的执行上下文。Importer 的结构解析/诊断与推荐界面分离，WorkflowRunner 编排串行步骤并传递验证后的变量，Transport 只处理 HTTP/协议事实；Capture 与 Metrics 同时消费步骤和事务事件。多步骤并发、准备阶段/正式阶段的测量边界见 [13 工作流规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md)，本地 WorkflowRunner、HTTP 适配器及两种测量范围已实现；推荐界面与协议适配器仍待开发。
 
-模式协调器区分效果与性能：EffectCoordinator 使用有界 RetryPolicy、CheckpointStore 和 ResumePlanner；PerformanceCoordinator 拒绝重试/自动恢复，只记录计划内单次执行事实。检查点由本机或 Worker 持久化适配器承载，不依赖 Windows 在线；效果原始产物、步骤、attempt 和最终用例状态按可恢复顺序提交。默认完整链路与用户调整范围进入快照。规则见 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md)，恢复服务仍未实现。
+模式协调器区分效果与性能：EffectCoordinator 使用有界 RetryPolicy、CheckpointStore 和 ResumePlanner；PerformanceCoordinator 拒绝重试/自动恢复，只记录计划内单次执行事实。检查点由本机或 Worker 持久化适配器承载，不依赖 Windows 在线；效果原始产物、步骤、attempt 和最终用例状态按可恢复顺序提交。默认完整链路与用户调整范围进入快照。规则见 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md)，本地效果恢复已由 EffectCoordinator + RunStore/SQLite 实现，包含检查点、失败子 Run 和父子来源；Worker 持久化适配仍待开发。
 
 ## 4. 依赖方向和代码组织建议
 

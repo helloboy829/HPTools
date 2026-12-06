@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。标准采集 ZIP、SSE/AI 指标、Web 页面、Worker 和完整离线发行包仍待开发。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。SSE/AI 指标、Web 页面、可执行任务/结果包、Worker 和完整离线发行包仍待开发。
 
 ## 文档入口
 
@@ -28,7 +28,8 @@ AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试�
 - [通用 cURL 导入与上传后调用工作流](docs/13_REQUEST_IMPORT_AND_WORKFLOWS.md)
 - [效果重试/续跑与性能单次策略](docs/14_MODE_POLICIES_AND_RECOVERY.md)
 - [相对目录与脱敏数据示例](examples/offline-ai-components/README.md)
-- [ZIP 协议 1.0 历史草案](schemas/1.0/) / [1.1 新需求草案](schemas/1.1/)
+- [效果采集协议 1.3（已实现）](schemas/1.3/)
+- [任务/结果 ZIP 协议 1.0 历史草案](schemas/1.0/) / [1.1 新需求草案](schemas/1.1/)
 - [1.2 独立模式策略草案](schemas/1.2/run-policy.schema.json)（完整包协议仍待扩展）
 
 ## 核心架构边界

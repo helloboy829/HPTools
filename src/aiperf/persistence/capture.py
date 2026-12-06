@@ -11,6 +11,7 @@ from typing import BinaryIO, TypeVar
 from uuid import uuid4
 
 from aiperf.errors import AIperfError
+from aiperf.persistence.budget import CaptureBudget
 
 
 _T = TypeVar("_T")
@@ -96,6 +97,7 @@ class ResponseCapture:
         *,
         max_bytes: int,
         secret_literals: tuple[bytes, ...],
+        budget: CaptureBudget | None = None,
     ) -> None:
         if not isinstance(root, Path) or not root.is_absolute():
             raise ValueError("capture root must be an absolute pathlib.Path")
@@ -109,6 +111,13 @@ class ResponseCapture:
                 "secret literals must be a tuple of nonempty bounded bytes"
             )
         self._root = root
+        if budget is not None and (
+            not isinstance(budget, CaptureBudget) or budget.root != root.resolve()
+        ):
+            raise ValueError("capture budget must belong to the same run directory")
+        self._budget = budget
+        self._reserved = 0
+        self._failure_code: str | None = None
         self._max_bytes = max_bytes
         self._redactor = _SecretRedactor(secret_literals)
         self._handle: BinaryIO | None = None
@@ -162,12 +171,22 @@ class ResponseCapture:
             self._handle.close()
         if self._temporary is not None:
             self._temporary.unlink(missing_ok=True)
+        if (
+            self._budget is not None
+            and self._reserved
+            and (self._destination is None or not self._destination.exists())
+        ):
+            self._budget.release(self._reserved)
+            self._reserved = 0
 
     def _write(self, data: bytes) -> None:
         if self._handle is None or self._handle.closed:
             raise CaptureError("CAPTURE_STATE_ERROR", "capture_not_open")
         if self._size + len(data) > self._max_bytes:
             raise CaptureError("CAPTURE_TOO_LARGE", "capture_size_limit_exceeded")
+        if self._budget is not None:
+            self._budget.consume(len(data))
+            self._reserved += len(data)
         self._handle.write(data)
         self._digest.update(data)
         self._size += len(data)
@@ -188,7 +207,7 @@ class ResponseCapture:
                 await _disk_call(self._write, self._redactor.push(chunk))
             except BaseException as error:
                 self._failed = True
-                if isinstance(error, (asyncio.CancelledError, CaptureError)):
+                if isinstance(error, (asyncio.CancelledError, AIperfError)):
                     raise
                 raise CaptureError(
                     "CAPTURE_WRITE_ERROR", "capture_chunk_failed"
@@ -202,9 +221,10 @@ class ResponseCapture:
         )
         try:
             self._write(self._redactor.push(b"", final=True))
-        except CaptureError:
+        except AIperfError as error:
             complete = False
             self._failed = True
+            self._failure_code = error.code
             # The already-written redacted prefix remains an explicitly partial
             # artifact. Never publish a raw tail to bypass a quota error.
         self._handle.flush()
@@ -244,4 +264,7 @@ class ResponseCapture:
             and self.artifact is not None
             and not self.artifact.complete
         ):
-            raise CaptureError("CAPTURE_TOO_LARGE", "capture_finalization_incomplete")
+            raise CaptureError(
+                self._failure_code or "CAPTURE_TOO_LARGE",
+                "capture_finalization_incomplete",
+            )

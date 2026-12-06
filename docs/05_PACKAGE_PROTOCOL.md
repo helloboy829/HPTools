@@ -6,7 +6,9 @@
 
 协议名称建议为 `aiperf-task` 和 `aiperf-result`。首个正式版本草案为 `1.0`；在评审冻结前字段仍属建议。未知且影响执行含义的字段不得静默忽略。接收端不支持的主版本应拒绝；次版本兼容策略应由 Schema 和 capability 明确。
 
-**2026-12-05 版本修订：** `schemas/1.0/` 保留原固定请求数协议草案，下面原有 1.0 JSON 示例仅解释历史布局。新增 `schemas/1.1/` 草案表达 effect/performance、dataset_once/count/duration、显式请求绑定与输入输出产物；当前没有运行时包服务支持任一版本。新任务不能伪装为 1.0，也不能因只升次版本就推定旧 Worker 能执行，必须明确版本/能力检查并拒绝未知语义。
+**2026-12-05 版本修订：** `schemas/1.0/` 保留原固定请求数协议草案，下面原有 1.0 JSON 示例仅解释历史布局。新增 `schemas/1.1/` 草案表达 effect/performance、dataset_once/count/duration、显式请求绑定与输入输出产物；当前没有可执行任务/结果包服务支持这些草案。新任务不能伪装为 1.0，也不能因只升次版本就推定旧 Worker 能执行，必须明确版本/能力检查并拒绝未知语义。
+
+**2026-12-06 采集交付：** 独立的 `aiperf-capture` 1.3 已有导出与只读校验器，格式见 [schemas/1.3](../schemas/1.3/README.md)，运行与限制见[交付说明](development/capture-report-delivery.md)。它携带单个效果 Run 的快照、用例、全部 attempt/step、输入输出和可选引用附件，不执行快照、不导入数据库；不能当作本文的 task/result 协议或 Worker 能力。
 
 ### 1.1 新需求的协议字段（1.1 草案）
 

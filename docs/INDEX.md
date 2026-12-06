@@ -22,6 +22,7 @@
 | `docs/14_MODE_POLICIES_AND_RECOVERY.md` | 效果有界重试、断点/失败续跑、性能单次执行、默认完整链路与可调范围 |
 | `docs/15_PARALLEL_DEVELOPMENT.md` | 历史并行分工；用户已改为 Codex 全部接手，顶部注明生效变更 |
 | `docs/development/unified-execution-delivery.md` | 统一工作流、效果恢复、性能调度与 CLI 的实现范围及验证证据 |
+| `docs/development/capture-report-delivery.md` | 采集 ZIP 1.3、独立校验、历史统计与 Run 采集配额的实现和验证 |
 | `examples/local-execution/README.md` | 当前可运行的本地配置、上传后调用、重试/续跑及性能示例 |
 | `examples/offline-ai-components/README.md` | 相对目录、cURL、JSONL 与显式绑定的脱敏示例 |
 
@@ -30,3 +31,5 @@
 `schemas/1.0/` 保留历史草案；`schemas/1.1/` 是面向 effect/performance、count/duration 和业务产物引用的新草案，尚无运行时包服务支持。详见 [`docs/05_PACKAGE_PROTOCOL.md`](05_PACKAGE_PROTOCOL.md)。
 
 `schemas/1.2/run-policy.schema.json` 是效果重试/恢复与性能单次策略的独立草案，不构成完整的 1.2 任务/结果包协议。`examples/offline-ai-components/policies/` 提供示例参数，数值不是产品默认值。
+
+`schemas/1.3/` 是已实现的独立效果采集协议 `aiperf-capture`，附 manifest/record/attempt/step Schema；包含数据和产物，不是可执行任务包，也不代表 Worker 已交付。

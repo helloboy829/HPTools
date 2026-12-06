@@ -1,0 +1,18 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://aiperf.invalid/schemas/1.3/capture-attempt.schema.json",
+  "title":"AI-PERF effect attempt history 1.3",
+  "type":"object","additionalProperties":false,
+  "required":["run_id","case_id","attempt_index","status","error_code","started_utc","finished_utc","next_retry_utc"],
+  "properties":{
+    "run_id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},
+    "case_id":{"type":"string","minLength":1},
+    "attempt_index":{"type":"integer","minimum":1},
+    "status":{"enum":["completed","failed","interrupted"]},
+    "error_code":{"type":["string","null"],"pattern":"^[A-Z][A-Z0-9_]{0,127}$"},
+    "started_utc":{"type":"string","format":"date-time"},
+    "finished_utc":{"type":["string","null"],"format":"date-time"},
+    "next_retry_utc":{"type":["string","null"],"format":"date-time"}
+  },
+  "allOf":[{"if":{"properties":{"status":{"const":"completed"}}},"then":{"properties":{"error_code":{"type":"null"},"finished_utc":{"type":"string","format":"date-time"},"next_retry_utc":{"type":"null"}}},"else":{"properties":{"error_code":{"type":"string","pattern":"^[A-Z][A-Z0-9_]{0,127}$"}}}}]
+}

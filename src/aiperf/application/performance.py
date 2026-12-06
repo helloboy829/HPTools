@@ -193,7 +193,24 @@ class PerformanceCoordinator:
                             "source_case_id": case.case_id,
                             "success": result.success,
                             "error_code": result.error_code,
-                            "steps": [asdict(s) for s in result.steps],
+                            "steps": [
+                                dict(
+                                    asdict(s),
+                                    **{
+                                        k: v
+                                        for k, v in adapter.facts.get(
+                                            s.step_id, {}
+                                        ).items()
+                                        if k
+                                        in {
+                                            "network_attempted",
+                                            "received_bytes",
+                                            "elapsed_ms",
+                                        }
+                                    },
+                                )
+                                for s in result.steps
+                            ],
                             "phase": "preparation",
                         },
                     )
@@ -206,7 +223,7 @@ class PerformanceCoordinator:
                     )
                     if not result.success:
                         await _disk_call(self.store.set_status, "failed")
-                        return PerformanceSummary(
+                        summary = PerformanceSummary(
                             run_id,
                             "failed",
                             "preparation_failed",
@@ -225,6 +242,8 @@ class PerformanceCoordinator:
                             monotonic() - preparation_started,
                             measurement_scope="call_only",
                         )
+                        await _disk_call(self.store.save_summary, asdict(summary))
+                        return summary
                     prepared[case.case_id] = deepcopy(result.extracted)
                     expires_at = (
                         min(expires_at, context_expires)
@@ -401,7 +420,7 @@ class PerformanceCoordinator:
         elapsed = monotonic() - started
         expired = expired or bool(errors.get("PREPARED_CONTEXT_EXPIRED"))
         await _disk_call(self.store.set_status, "failed" if expired else "completed")
-        return PerformanceSummary(
+        summary = PerformanceSummary(
             run_id,
             "failed" if expired else "completed",
             "prepared_context_expired"
@@ -424,3 +443,5 @@ class PerformanceCoordinator:
             preparation_seconds,
             measurement_scope=self.config.measurement_scope,
         )
+        await _disk_call(self.store.save_summary, asdict(summary))
+        return summary

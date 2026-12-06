@@ -1,0 +1,37 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://aiperf.invalid/schemas/1.3/capture-step.schema.json",
+  "title":"AI-PERF effect workflow step 1.3",
+  "type":"object","additionalProperties":false,
+  "required":["run_id","case_id","attempt_index","step_id","status"],
+  "properties":{
+    "run_id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},
+    "case_id":{"type":"string","minLength":1},
+    "attempt_index":{"type":"integer","minimum":1},
+    "step_id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,128}$"},
+    "status":{"enum":["completed","failed","skipped","interrupted"]},
+    "error_code":{"type":["string","null"],"pattern":"^[A-Z][A-Z0-9_]{0,127}$"},
+    "http_status":{"type":["integer","null"],"minimum":100,"maximum":599},
+    "received_bytes":{"type":"integer","minimum":0},
+    "response_complete":{"type":"boolean"},
+    "elapsed_ms":{"type":"number","minimum":0},
+    "network_attempted":{"type":"boolean"},
+    "input":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/artifact"}]},
+    "output":{"oneOf":[{"type":"null"},{"$ref":"#/$defs/artifact"}]}
+  },
+  "$defs":{
+    "artifact":{
+      "type":"object","additionalProperties":false,
+      "required":["artifact_id","storage_ref","size_bytes","source_bytes","sha256","complete","available"],
+      "properties":{
+        "artifact_id":{"type":"string","pattern":"^[a-f0-9]{32}$"},
+        "storage_ref":{"type":"string","pattern":"^(?:inputs|outputs)/[a-f0-9]{32}\\.bin$"},
+        "size_bytes":{"type":"integer","minimum":0},
+        "source_bytes":{"type":"integer","minimum":0},
+        "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "complete":{"type":"boolean"},
+        "available":{"type":"boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "max_files": 20000,
+  "max_file_bytes": 67108864,
+  "max_total_bytes": 536870912,
+  "max_archive_bytes": 545259520,
+  "max_compression_ratio": 100
+}

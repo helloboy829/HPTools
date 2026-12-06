@@ -210,7 +210,7 @@ Step 按稳定 `step_id` 和顺序执行。每一步可读取数据集变量和�
 
 ## 5. 变量插值与凭据
 
-批量请求采用显式 RequestBinding，将用例源 Pointer 绑定到 body/query/header/part 的目标位置；它与 Reader 的字段映射不同。一个源可绑定多个目标，例如 question 同时替换 `/query` 和 `/inputs/userinput.query`。整值替换保留原生类型，含点的属性名按字面处理；字符串形式的 weather/holidays/prediction_json 不自动二次解析。详细建议见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。该绑定执行器尚未实现，下列模板语法也不表示现有可执行能力。
+批量请求采用显式 RequestBinding，将用例源 Pointer 绑定到 body/query/header/part 的目标位置；它与 Reader 的字段映射不同。一个源可绑定多个目标，例如 question 同时替换 `/query` 和 `/inputs/userinput.query`。整值替换保留原生类型，含点的属性名按字面处理；字符串形式的 weather/holidays/prediction_json 不自动二次解析。详细建议见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。本地绑定执行器已支持显式 StepBinding，配置见[本地示例](../examples/local-execution/README.md)；下列 dataset/steps 模板字符串仍是建议语法，不能替代现有绑定字段。
 
 建议变量语法：
 
@@ -251,7 +251,7 @@ Step 按稳定 `step_id` 和顺序执行。每一步可读取数据集变量和�
 
 API 路径、认证头、文件类型、`user` 字段和返回 JSON 结构应由用户/API 配置决定，不硬编码为单一 Dify 版本。响应字段提取应支持有限、明确的 JSON Pointer 语义。不得在文档或测试中使用真实 Token。
 
-新增的 [13 通用导入与工作流规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md) 定义推荐/确认、ResponseExtraction、StepBinding、每事务上下文、失败/跳过与上传测量范围。当前 RequestStep 没有可执行的提取/绑定能力，上传与调用尚未串联；不得把模型有 steps 说成已支持端到端工作流。
+新增的 [13 通用导入与工作流规格](13_REQUEST_IMPORT_AND_WORKFLOWS.md) 定义推荐/确认、ResponseExtraction、StepBinding、每事务上下文、失败/跳过与上传测量范围。当前 WorkflowSpec/WorkflowRunner 已通过显式绑定与提取串联真实上传和业务调用，并隔离每事务上下文；推荐/确认界面尚未实现。
 
 按最新要求，完整链路是多步性能默认值，用户可切换仅业务调用。效果允许有界重试和从有效检查点/失败项续跑，性能每个计划步骤最多一次；file_id 的有效期/复用与不确定提交按 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md) 处理，不能跨用例串用或在性能失败后隐式补传。
 

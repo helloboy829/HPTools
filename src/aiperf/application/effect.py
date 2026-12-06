@@ -10,6 +10,7 @@ from aiperf.application.policies import RetryPolicy
 from aiperf.application.serialization import case_document, workflow_document
 from aiperf.datasets.models import DatasetCase
 from aiperf.persistence.capture import _disk_call
+from aiperf.persistence.budget import CaptureBudget
 from aiperf.persistence.run_store import RunStore, RunStoreError, canonical
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import TransactionIdentity, WorkflowRunner, WorkflowSpec
@@ -39,6 +40,7 @@ class EffectCoordinator:
         capture_limit_bytes: int,
         concurrency: int = 1,
         secret_literals: tuple[bytes, ...] = (),
+        max_capture_bytes: int | None = None,
     ) -> None:
         if not isinstance(retry, RetryPolicy):
             raise TypeError("retry must be a RetryPolicy")
@@ -57,6 +59,13 @@ class EffectCoordinator:
         self.secrets = tuple(
             set(secret_literals) | set(transport.capture_secret_literals())
         )
+        if max_capture_bytes is not None and (
+            type(max_capture_bytes) is not int or max_capture_bytes < 1
+        ):
+            raise ValueError("max_capture_bytes must be a positive integer")
+        self.max_capture_bytes = max_capture_bytes
+        self.capture_budget = None
+        self._quota_exhausted = asyncio.Event()
 
     async def run(
         self,
@@ -91,12 +100,20 @@ class EffectCoordinator:
             "transport": self.transport.configuration_facts(),
             "lineage": lineage,
         }
+        if self.max_capture_bytes is not None:
+            snapshot["max_capture_bytes"] = self.max_capture_bytes
         serialized = canonical(snapshot)
         if any(secret in serialized for secret in self.secrets):
             raise ValueError("snapshot contains a supplied secret literal")
         await self.transport.validate_steps(self.spec.request.steps)
         await self.transport.verify_assets()
         await _disk_call(self.store.initialize, snapshot, resume=resume)
+        self.capture_budget = (
+            await _disk_call(CaptureBudget, self.store.root, self.max_capture_bytes)
+            if self.max_capture_bytes is not None
+            else None
+        )
+        self._quota_exhausted = asyncio.Event()
         # Verify all completed checkpoints before any new network request.
         history = {}
         for case in cases:
@@ -110,12 +127,15 @@ class EffectCoordinator:
                         attempt["attempt_index"],
                     )
         queue = asyncio.Queue()
-        for index, case in enumerate(cases, 1):
-            queue.put_nowait((index, case))
         counts = {"completed": 0, "failed": 0, "blocked": 0}
+        for index, case in enumerate(cases, 1):
+            if any(a["status"] == "completed" for a in history[case.case_id]):
+                counts["completed"] += 1
+            else:
+                queue.put_nowait((index, case))
 
         async def worker():
-            while not queue.empty():
+            while not queue.empty() and not self._quota_exhausted.is_set():
                 index, case = queue.get_nowait()
                 result = await self._case(run_id, index, case, history[case.case_id])
                 counts[result] += 1
@@ -133,11 +153,12 @@ class EffectCoordinator:
             await _disk_call(self.store.set_status, "interrupted")
             raise
         status = "completed" if counts["completed"] == len(cases) else "failed"
+        counts["blocked"] += queue.qsize()
         await _disk_call(self.store.set_status, status)
         total = 0
         for case in cases:
             total += len(await _disk_call(self.store.attempts, case.case_id))
-        return EffectSummary(
+        summary = EffectSummary(
             run_id,
             len(cases),
             counts["completed"],
@@ -145,6 +166,8 @@ class EffectCoordinator:
             counts["blocked"],
             total,
         )
+        await _disk_call(self.store.save_summary, asdict(summary))
+        return summary
 
     async def _case(
         self, run_id: str, index: int, case: DatasetCase, history: list[dict]
@@ -166,9 +189,11 @@ class EffectCoordinator:
                     - datetime.now(timezone.utc)
                 ).total_seconds()
                 if remaining > 0:
-                    await asyncio.sleep(remaining)
+                    await self._wait_for_retry(remaining)
         runner = WorkflowRunner(self.spec)
         for attempt_index in range(used + 1, self.retry.max_attempts + 1):
+            if self._quota_exhausted.is_set():
+                return "blocked"
             await _disk_call(self.store.start_attempt, case.case_id, attempt_index)
             identity = TransactionIdentity(
                 run_id, index, case.case_id, attempt_index=attempt_index
@@ -180,11 +205,14 @@ class EffectCoordinator:
                 store=self.store,
                 capture_limit_bytes=self.capture_limit,
                 secret_literals=self.secrets,
+                capture_budget=self.capture_budget,
             )
             try:
                 result = await runner.run(
                     case, identity, adapter, timeout_seconds=self.timeout
                 )
+                if result.error_code == "CAPTURE_QUOTA_EXCEEDED":
+                    self._quota_exhausted.set()
                 for step in result.steps:
                     record = dict(adapter.facts.get(step.step_id, {}))
                     record.update(status=step.status, error_code=step.error_code)
@@ -238,5 +266,12 @@ class EffectCoordinator:
                 return "completed"
             if not retry:
                 return "failed"
-            await asyncio.sleep(self.retry.delay(attempt_index))
+            await self._wait_for_retry(self.retry.delay(attempt_index))
         raise RunStoreError("RUN_STORE_ERROR", "invalid_attempt_budget")
+
+    async def _wait_for_retry(self, delay: float) -> None:
+        # A different worker exhausting the Run allowance stops pending retries.
+        try:
+            await asyncio.wait_for(self._quota_exhausted.wait(), timeout=delay)
+        except TimeoutError:
+            pass

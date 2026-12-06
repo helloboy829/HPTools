@@ -7,6 +7,7 @@ from aiperf.application.serialization import sanitized_request
 from aiperf.errors import AIperfError
 from aiperf.persistence import ResponseCapture
 from aiperf.persistence.capture import _disk_call
+from aiperf.persistence.budget import CaptureBudget
 from aiperf.persistence.run_store import RunStore, canonical
 from aiperf.requests import RequestStep
 from aiperf.transport import AiohttpTransport
@@ -24,6 +25,7 @@ class HttpWorkflowAttempt:
         store: RunStore | None = None,
         capture_limit_bytes: int | None = None,
         secret_literals: tuple[bytes, ...] = (),
+        capture_budget: CaptureBudget | None = None,
     ) -> None:
         self.transport = transport
         self.spec = spec
@@ -31,6 +33,7 @@ class HttpWorkflowAttempt:
         self.store = store
         self.capture_limit_bytes = capture_limit_bytes
         self.secret_literals = secret_literals
+        self.capture_budget = capture_budget
         self.facts: dict[str, dict] = {}
 
     async def _record(self, step_id: str, record: dict) -> None:
@@ -46,7 +49,7 @@ class HttpWorkflowAttempt:
 
     async def __call__(self, step: RequestStep) -> StepResponse:
         record = {"status": "running", "input": None, "output": None}
-        output = None
+        capture = output = None
         facts = None
 
         def observed():
@@ -58,6 +61,7 @@ class HttpWorkflowAttempt:
                     self.store.root,
                     max_bytes=self.capture_limit_bytes,
                     secret_literals=self.secret_literals,
+                    budget=self.capture_budget,
                 )
                 async with capture:
                     await capture.write(canonical(sanitized_request(step)))
@@ -68,6 +72,7 @@ class HttpWorkflowAttempt:
                     self.store.root,
                     max_bytes=self.capture_limit_bytes,
                     secret_literals=self.secret_literals,
+                    budget=self.capture_budget,
                 )
                 async with output:
                     facts = await self.transport.send(
@@ -108,6 +113,8 @@ class HttpWorkflowAttempt:
                 json_available=needs_json,
             )
         except BaseException as error:
+            if capture is not None and capture.artifact is not None:
+                record["input"] = asdict(capture.artifact)
             if output is not None and output.artifact is not None:
                 record["output"] = asdict(output.artifact)
             record.update(

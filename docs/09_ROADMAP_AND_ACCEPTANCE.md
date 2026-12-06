@@ -44,7 +44,7 @@
 
 **交付：** 效果一次逻辑遍历、有界重试/检查点/失败续跑；性能固定并发 + count/duration 二选一且禁止重试、数据循环、超时/取消/到时收尾、真实 HTTP/流式协议、逐请求落盘、通用/可测 AI 指标和 Run 状态机。
 
-**当前进度说明：** 旧固定请求数回调 Runner 保持原行为；新的本地协调器已接通工作流/数据集/真实 HTTP，支持效果输入输出与 attempt/step 持久化、有界重试、快照/产物校验续跑、失败子 Run，以及性能 count/duration 循环、事务超时、有界收尾、两种测量范围与基础计数/事务吞吐。仍未实现标准采集包/跨 Run 合并导出、SSE/TTFT/token 指标、百分位、完整 Run 状态机/API 事件流、Run 总磁盘配额与压测端开销校准；M4 尚未完成。详见[执行层交付](development/unified-execution-delivery.md)。
+**当前进度说明：** 旧固定请求数回调 Runner 保持原行为；新的本地协调器已接通工作流/数据集/真实 HTTP，支持效果输入输出与 attempt/step 持久化、有界重试、快照/产物校验续跑、失败子 Run，以及性能 count/duration 循环、事务超时、有界收尾、两种测量范围与基础计数/事务吞吐。新增采集包 1.3、性能百分位/历史汇总与 Run 输入输出字节配额。仍未实现跨 Run 合并导出、SSE/TTFT/token 指标、完整 Run 状态机/API 事件流、全盘容量管理与压测端开销校准；M4 尚未完成。详见[执行层交付](development/unified-execution-delivery.md)和[采集与报告交付](development/capture-report-delivery.md)。
 
 **验收：** 服务端拒绝 concurrency=0 和 >100；同时在途事务不超过设置值；逻辑事务数可核对；传输/HTTP/业务错误区分正确；取消后不再派发新任务；超时和失败不会丢失已完成结果；统计边界符合冻结公式。
 
@@ -59,6 +59,8 @@
 **交付：** 版本化结果 Schema、校验结果、统计摘要、分页明细、效果输入/输出产物与采集包、报告数据模型。
 
 **验收：** 执行失败与效果答案评估分开；性能不检查内容正确性，未做效果评估保持未评估。100 条效果用例可导出 100 条逻辑结果及全部尝试历史，含失败/恢复来源和有效输出选择，业务输入输出/字符串 JSON 可由独立外网脚本读取。容量超限/缺失明确标记，无凭据；通用报告不夹带正文。percentile/执行成功率有固定向量，空样本和未完成 Run 有确定展示。
+
+**当前进度说明：** 效果采集 1.3 的 manifest/record/attempt/step Schema、导出与独立校验已实现；CLI 可重建效果汇总及性能事务时延/吞吐，准备阶段单列。缺失/损坏产物默认拒绝导出，显式部分导出保留事实。跨 Run 合并、报告页面及完整跨端结果协议仍未交付，M5 仅部分完成。
 
 ### M6：Windows 管理端
 
@@ -75,6 +77,8 @@
 **交付：** 版本化 Schema（现有 1.0/1.1 包草案与 1.2 独立模式策略草案，完整新包协议待实现）、任务包/结果包、效果采集包、检查点/attempt 来源、能力检查、CLI 和人工传输说明。
 
 **验收：** 合法测试包可 round-trip；修改任一文件可被散列校验发现；Zip Slip、超限 ZIP、重复路径、大小写碰撞和未知主版本被拒绝；重复导入按协议幂等；包中无秘密。
+
+**当前进度说明：** 本地执行/恢复 CLI 和效果采集 ZIP 1.3 已交付；1.3 是独立数据格式。可执行 task/result 包、能力协商、结果导入/幂等与两端往返仍待实现，M7 未完成。
 
 ### M8：Linux Docker Worker
 
@@ -127,22 +131,22 @@
 
 | 需求 ID | 实现模块 | 测试 ID | 状态 | 评审决定/版本 |
 |---|---|---|---|---|
-| FR-015 并发硬上限 | API 模型、Engine、Worker 包校验 | ENG-CONC-001 | 未开始 | 待实现 |
-| FR-006 真实文件上传 | Dataset Reader、Request Builder | REQ-MULTIPART-* | 未开始 | 待源样例确认 |
+| FR-015 并发硬上限 | Engine、协调器；API/Worker 待开发 | `test_execution_config` / `test_performance_execution` | 本地核心已校验 1..100 | API/Worker 未交付 |
+| FR-006 真实文件上传 | AssetStore、Transport、Workflow | `test_effect_execution` / `test_http_transport` | 本地已实现并以 mock HTTP 验证 | 真实目标需授权 |
 | FR-013 结果包导入 | Package Service、SQLite | PKG-IMPORT-* | 未开始 | 待协议冻结 |
-| FR-021 效果采集/导出 | CaptureSink、ExportService | EFFECT-CAPTURE-* | 未开始 | 2026-12-05 用户明确 |
-| FR-022 数据与请求绑定 | Dataset Import、RequestBinding | BINDING-* | Reader 已有，绑定未实现 | 2026-12-05 用户明确 |
-| FR-023 按量/时长循环 | WorkloadConfig、Scheduler | ENG-STOP-* | 固定请求数回调已有，其余未实现 | 2026-12-05 用户明确 |
+| FR-021 效果采集/导出 | ResponseCapture、packages | `test_capture_packages` / `test_capture_cli` | 单 Run 采集 1.3 已实现 | 跨 Run 合并后续 |
+| FR-022 数据与请求绑定 | Dataset Reader、StepBinding | `test_workflow_runner` | 显式绑定已实现 | 映射界面未交付 |
+| FR-023 按量/时长循环 | PerformanceCoordinator | `test_performance_execution` | 本地 count/duration 循环已实现 | 已测试收尾与取消 |
 | FR-024 AI 指标 | Protocol Adapter、Metrics | METRICS-AI-* | 未开始 | 按协议能力提供 |
 | FR-025 离线页面 | Static Build、FastAPI | OFFLINE-UI-* | 未开始 | Vue 运行时不需 Node |
-| FR-026 上传后调用 | Extraction、StepBinding、WorkflowRunner | WORKFLOW-* | 仅步骤模型，执行未实现 | 用户明确多接口场景 |
+| FR-026 上传后调用 | Extraction、StepBinding、WorkflowRunner | `test_workflow_runner` / `test_effect_execution` | 本地执行已实现 | 每事务上下文隔离 |
 | FR-027 通用/智能导入 | Importer、Diagnostics、Mapping UI | IMPORT-GENERAL-* | 单命令子集已有，其余未实现 | 推荐需确认，支持矩阵版本化 |
-| FR-028 效果重试/性能单次 | ModePolicy、Effect/PerformanceCoordinator | MODE-RETRY-* | 仅策略草案，未实现 | 用户明确按模式区分 |
-| FR-029 效果恢复/失败续跑 | CheckpointStore、ResumePlanner、RecordSink | EFFECT-RESUME-* | 未实现 | 成功项不重复，保留历史 |
-| FR-030 默认完整链路可调 | WorkflowPolicy、UI、Metrics | WORKFLOW-SCOPE-* | 未实现 | end_to_end 默认，call_only 可选 |
+| FR-028 效果重试/性能单次 | RetryPolicy、Effect/PerformanceCoordinator | `test_effect_execution` / `test_performance_execution` | 本地已实现 | 性能不补成功数 |
+| FR-029 效果恢复/失败续跑 | RunStore、EffectCoordinator、CLI | `test_effect_execution` / `test_local_cli` | 本地已实现 | 成功项不重复，保留历史 |
+| FR-030 默认完整链路可调 | PerformanceConfig/Coordinator、reporting | `test_performance_execution` / `test_reporting` | 本地已实现，UI 未交付 | end_to_end 默认，call_only 可选 |
 | FR-031 单用例/异步/输出文件 | Diagnostics、ProtocolAdapter、ArtifactSink | COMPONENT-FLOW-* | 未实现 | 实际协议配置、有界执行 |
 
-表格中的测试 ID 是命名建议，不代表测试已存在或已运行。
+表格中的 `test_*` 对应 `tests/unit/` 实际模块；其余大写测试 ID 仍是建议。执行证据和平台限制见阶段交付说明，不能据此把未交付的 API/Worker 标为完成。
 
 ## 6. 变更管理
 
