@@ -1,0 +1,76 @@
+# Windows 本机执行与运行报告
+
+## 范围与实现
+
+Windows 首先覆盖效果采集和性能测试的执行。FastAPI 以单进程在 `127.0.0.1` 托管 Vue 和 API。页面与 CLI 共享任务配置、执行协调器及本地 Run 存储。Python 环境内的 SQLite 保存快照、用例尝试、步骤及统计，效果正文单独落盘。
+
+```text
+Vue → FastAPI 本机执行与报告 API
+      ├─ jobs/ JSON → 共享任务入口 → 效果/性能协调器 → 授权的目标 API
+      └─ Run 历史   → 只读 SQLite  → 既有汇总逻辑
+CLI ───────────────→ 共享任务入口
+```
+
+- `src/aiperf/application/local_job.py` 接入共享配置校验、数据和附件加载、传输和执行。CLI 保留既有命令，两种入口使用同一 Run 锁和快照验证。
+- `src/aiperf/web/` 负责配置目录、任务预览、授权启动、停止、当前执行状态、历史列表及报告。请求启动时对比配置摘要，页面提交操作还须与服务同源。
+- `frontend/` 提供执行及报告页面。Vue 构建结果由 Python wheel 收录，页面从本机服务加载全部运行资源。
+- 内容采集与答案评估分开。效果报告展示用例覆盖、尝试次数、实际 HTTP 请求数和产物大小。性能报告展示事务数、吞吐、时延百分位和正式阶段及准备阶段的请求数。TTFT 当前不可测。
+
+## 使用页面执行
+
+1. 用 `python -m aiperf serve --workspace "D:\AI-PERF\runtime"` 启动，浏览器打开 `http://127.0.0.1:8000/`。工作区使用绝对路径。端口占用时可加 `--port 8765`。
+2. 把 `aiperf-local/1` 任务 JSON 放在工作区的 `jobs/` 顶层。数据与附件路径按配置所在目录解析。只需放入实际任务 JSON，报告导出限制等辅助文件可放在其他目录。参考[可运行配置示例](../../examples/local-execution/README.md)。
+3. 配置填写允许访问的目标 origin，并在授权后设置 `target.authorization_acknowledged: true`。凭据仍从启动服务的进程环境变量读取。页面点击「刷新配置」，选中配置，核对目标和并发并勾选授权后启动。服务端校验并发上限 100。
+4. 效果采集逐条落盘，失败或中断的 Run 可用原配置尝试续跑。续跑保留已成功记录，并受原快照、用例和重试预算约束。性能配置按事务数或时长二选一，执行中不重试，重新执行时填写新的 `run_id`。
+5. 可在页面请求停止。程序结束在途任务的清理后，已生成的 Run 可查看部分报告。初始化期间停止可能没有产生运行日志，可以刷新配置检查后重新启动。
+
+页面一次执行一个任务，无队列。这个限制仅作用于当前 Web 服务进程。同一 Run ID 另有持久化 Run 锁，不同 ID 的 CLI 执行需按目标承载能力另行安排。页面当前执行状态随进程重启清空，Run 日志留在工作区。历史列表按 ID 排序，报告查询时聚合，大型 Run 可能耗时。历史中的 `running` 只表示日志尚未写入终态，也可能来自非正常退出的进程。效果报告的登记字节数来自日志，采集包导出会校验实际产物。
+
+## 效果采集明细与导出
+
+在「运行记录」选择已结束、失败或中断的效果 Run。在「采集明细」中翻页或展开用例，切换尝试和步骤，查看去凭据后的请求、响应、HTTP 状态、耗时和错误码。默认打开成功尝试，没有成功尝试时打开最近一次尝试。文本预览每份最多 8 KiB，并显示采集状态、大小和预览截断标记。预览会校验不超过 64 MiB 的单个产物。
+
+「导出」包含当前 Run 的全部用例和所有尝试：
+
+| 格式 | 文件内容 |
+|---|---|
+| Excel | 运行、用例、尝试和步骤工作表。步骤表包含文本预览、大小和状态，形似公式的文本按普通文本保存。 |
+| JSON | `aiperf-effect-details/1`，保留用例、尝试和步骤的层次。按 UTF-8 文本或 Base64 保存完整的可用落盘内容，并标记不完整或不可用产物。 |
+| ZIP | 复用 `aiperf-capture/1.3`，包含 Run 快照、采集记录、原始采集文件及校验清单。默认省略上传源附件。已记录采集文件缺失或损坏时，下载失败并提示。 |
+
+Excel 和 JSON 合计每次导出最多读取 32 MiB 产物，单次导出最多 100,000 条用例、尝试和步骤记录，JSON 文件最多 64 MiB。ZIP 依据本机示例的采集包限额，最大 20,000 个条目、单条目 64 MiB、归档 520 MiB。同一页面服务一次生成或传输一份导出。更大的采集包可由 CLI 使用单独配置的限额生成。下载文件可能包含业务数据，按授权范围保存和分享。
+
+## Windows 离线安装
+
+开发机在干净的构建目录或全新的仓库检出中执行以下命令。Node.js 仅用于构建页面。
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+python -m pip install build
+python -m build --wheel --outdir .\dist\windows-py311
+python -m pip download --only-binary=:all: -r .\requirements\windows-py311-web.txt -d .\dist\windows-py311
+```
+
+以上依赖下载命令在联网的 Windows x64 / Python 3.11 上执行。将整个 `windows-py311` 目录复制到内网，在目标 Python 3.11 x64 环境中安装并启动。
+
+```powershell
+$wheels = 'D:\AI-PERF\windows-py311'
+python -m pip install --no-index --find-links $wheels 'ai-perf[web]==0.1.0'
+python -m aiperf serve --workspace 'D:\AI-PERF\runtime'
+```
+
+开发环境可用 `python -m pip install -e ".[web,web-test]"`。缺少静态资源时，根页面返回 `UI_NOT_BUILT`，健康和 API 仍可用。
+
+## 验证与后续
+
+```powershell
+python -W error::ResourceWarning -m unittest discover -s tests/unit -q
+ruff check --isolated --config 'lint.select=["E4","E7","E9","F"]' src tests
+ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_job.py src/aiperf/application/effect.py src/aiperf/application/performance.py src/aiperf/persistence/run_store.py src/aiperf/web tests/unit/test_web_history.py tests/unit/test_web_execution.py tests/unit/test_web_effect_details.py
+```
+
+- Windows x64 / Python 3.11.11 上通过 241 项单元及本机集成测试，覆盖历史及报告、效果执行和停止续跑、性能两种停止条件，以及授权、路径、配置变更和并发校验。
+- 使用 `--no-index --no-cache-dir` 从本地 wheel 目录安装到仓库外的空环境。经安装后的 CLI 启动服务，在含中文和空格的工作区读取页面资源、运行两类任务、读取报告，并验证效果明细和三种导出。
+- 独立应用内浏览器以本机合成数据验证效果采集、按次数完成性能测试、按时长开始并手动停止，以及相应的报告。用同一预览验证展开效果用例和下载 Excel、JSON、ZIP。
+- 当前通过 CLI 创建失败子 Run。页面配置编辑、数据集导入、SSE 指标、Linux Worker 及企业环境部署验收待推进。

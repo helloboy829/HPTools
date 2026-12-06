@@ -23,6 +23,7 @@
 | `docs/15_PARALLEL_DEVELOPMENT.md` | 历史并行分工；用户已改为 Codex 全部接手，顶部注明生效变更 |
 | `docs/development/unified-execution-delivery.md` | 统一工作流、效果恢复、性能调度与 CLI 的实现范围及验证证据 |
 | `docs/development/capture-report-delivery.md` | 采集 ZIP 1.3、独立校验、历史统计与 Run 采集配额的实现和验证 |
+| `docs/development/web-history-delivery.md` | Windows 本机执行、运行报告、离线安装与验收边界 |
 | `examples/local-execution/README.md` | 当前可运行的本地配置、上传后调用、重试/续跑及性能示例 |
 | `examples/offline-ai-components/README.md` | 相对目录、cURL、JSONL 与显式绑定的脱敏示例 |
 

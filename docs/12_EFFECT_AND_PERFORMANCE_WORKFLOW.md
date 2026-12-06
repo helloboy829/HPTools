@@ -8,7 +8,7 @@
 
 | 项目 | 当前需求结论 | 当前代码状态 |
 |---|---|---|
-| Windows 离线页面 | 采用 Vue3 构建产物，由 Python/FastAPI 托管 | API、页面、离线发行包尚未实现 |
+| Windows 离线页面 | 采用 Vue3 构建产物，由 Python/FastAPI 托管 | 已提供本机任务选择、授权后启动和停止、效果续跑及统计报告。配置编辑和完整离线发行流程待开发 |
 | 效果测试 | 每条用例采集可关联的输入、原始业务输出和执行事实，支持完整导出 | 本地工作流/输入输出/attempt/续跑与采集 ZIP 1.3 已接通；支持独立校验及 Run 采集字节配额 |
 | 性能测试 | 固定并发下支持请求数或持续时间二选一停止，循环同一 DatasetVersion | 本地 CLI 已支持 count/duration 循环、完整链路/仅业务调用；持久化 DatasetVersion 管理尚待开发 |
 | AI 指标 | 通用 HTTP 指标必需，TTFT/token 指标按接口能力提供 | 已有 HTTP 事实、事务吞吐及 P50/P90/P95/P99；SSE/AI 指标尚未实现，TTFT 明确不可测 |
@@ -82,7 +82,7 @@ Windows 页面必须支持上传 JSONL/JSON/CSV、数据与附件 ZIP、预览/�
 
 ## 4. 效果测试：完整采集，再带出评估
 
-默认顺序遍历所选 DatasetVersion 一次，不把重试当数据循环。100 条用例仍对应 100 个逻辑结果；效果关注结果，支持可配置有界重试、断点续跑与失败项重跑，所有 attempt/产物追加保留，已成功项不重复。并发可配置，建议默认 1。次数/间隔由本地配置明确提供；本地 CLI 已支持这些能力，页面、DatasetVersion 元数据管理及标准导出仍待实现。详细规则见 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md)。
+默认顺序遍历所选 DatasetVersion 一次，不把重试当数据循环。100 条用例仍对应 100 个逻辑结果；效果关注结果，支持可配置有界重试、断点续跑与失败项重跑，所有 attempt/产物追加保留，已成功项不重复。并发可配置，建议默认 1。次数/间隔由本地配置明确提供；本地 CLI 与 Windows 页面已支持这些执行能力，DatasetVersion 元数据管理仍待实现。详细规则见 [14 模式策略](14_MODE_POLICIES_AND_RECOVERY.md)。
 
 每个 Run 固定请求配置版本、数据集版本/顺序、Asset 哈希、绑定规则、执行参数和代码版本。每条记录至少含：
 
@@ -95,6 +95,8 @@ Windows 页面必须支持上传 JSONL/JSON/CSV、数据与附件 ZIP、预览/�
 导出为版本化**效果采集包**，至少含 `manifest.json`、Run 快照、脱敏 `dataset.jsonl`、`records.jsonl`、输入/输出产物目录与哈希清单。按引用包含评估必需附件；只导出当前 Run，不能夹带全部工作目录。
 
 业务正文保留用于外网评估；认证头、Cookie、密钥及响应中回显的已知凭据仍须去除。日志、WebSocket 和通用统计报告不载完整正文。正文流式落盘，逐条结果追加写入；配置单条/总量/磁盘/保留限制。超限时明确记录不完整并提示，不能静默截断后宣称“全部输入输出已导出”。具体容量不在本次虚构。
+
+Windows 本机效果报告提供用例分页、尝试切换、按步骤预览输入输出，以及 Excel、JSON 和 ZIP 下载。Excel 保存文本预览，JSON 包含完整可用的落盘正文，ZIP 携带原始采集产物、快照和校验清单。
 
 “导出采集包”是本地文件功能，不自动上传外网、不附带云评估依赖。用户按自身数据管理流程带出，再用自己的脚本/评估工具处理。无需首版内置 LLM-as-a-judge。
 
@@ -166,7 +168,7 @@ Windows 页面必须支持上传 JSONL/JSON/CSV、数据与附件 ZIP、预览/�
 4. **Windows 页面**：导入、预览/绑定、效果采集、从同一数据集创建性能 Run、按次数/时长切换、结果下载；干净离线机器无 Node/CDN 可用。
 5. **Linux 与交付**：新协议草案、能力拒绝、独立 Worker、离线镜像、采集/性能结果包回传、断电/中断恢复验证。
 
-本地 CLI 已串联工作流/数据集/真实 HTTP、效果输入输出/有界重试/检查点续跑/失败子 Run，以及性能 count/duration 和两种测量范围。效果采集 ZIP 1.3、独立校验、性能百分位及 Run 采集字节配额已实现，见[采集与报告交付](development/capture-report-delivery.md)。跨 Run 合并导出、SSE/AI 指标、UI、任务/结果包和 Worker 仍未交付；可运行示例见[本地执行](../examples/local-execution/README.md)，边界见[统一执行层交付](development/unified-execution-delivery.md)。
+本地 CLI 已串联工作流/数据集/真实 HTTP、效果输入输出/有界重试/检查点续跑/失败子 Run，以及性能 count/duration 和两种测量范围。效果采集 ZIP 1.3、独立校验、性能百分位及 Run 采集字节配额已实现，见[采集与报告交付](development/capture-report-delivery.md)。跨 Run 合并导出、页面配置编辑、SSE/AI 指标、任务/结果包和 Worker 仍未交付；可运行示例见[本地执行](../examples/local-execution/README.md)，边界见[统一执行层交付](development/unified-execution-delivery.md)。
 
 ## 9. 仍待核实
 

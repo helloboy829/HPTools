@@ -10,6 +10,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["aiohttp==3.13.5"]
 
+[project.optional-dependencies]
+web = ["fastapi==0.165.2", "starlette==1.10.0", "uvicorn==0.55.0", "XlsxWriter==3.3.5"]
+web-test = ["httpx2==2.18.0"]
+
 [project.scripts]
 aiperf = "aiperf.cli:main"
 
@@ -18,3 +22,6 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"aiperf.web" = ["dist/index.html", "dist/assets/*"]

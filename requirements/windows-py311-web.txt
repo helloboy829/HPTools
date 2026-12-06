@@ -1,0 +1,26 @@
+# Complete Windows / Python 3.11 Web runtime dependency set (includes the core).
+# Use this instead of windows-py311-runtime.txt for the Windows manager wheel.
+aiohappyeyeballs==2.7.1
+aiohttp==3.13.5
+aiosignal==1.4.0
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+attrs==26.1.0
+click==8.5.1
+colorama==0.4.6
+fastapi==0.165.2
+frozenlist==1.8.0
+h11==0.16.0
+idna==3.21
+multidict==6.9.1
+opentelemetry-api==1.46.1
+propcache==0.5.4
+pydantic==2.14.4
+pydantic-core==2.50.5
+starlette==1.10.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+uvicorn==0.55.0
+yarl==1.25.1
+XlsxWriter==3.3.5

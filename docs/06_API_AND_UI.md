@@ -4,7 +4,7 @@
 
 本文件规定 Windows 管理端的 API/UI 职责和建议接口。该接口基线是为补齐现有规格提出的建议，正式实施前需要和前端、运维及单用户/多用户边界一起评审。Linux 不提供管理 Web API。
 
-2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。页面和以下路由目前尚未实现。
+2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。当前页面支持从已准备的本机配置执行效果与性能测试，已实现接口见下文。
 
 ## 2. API 约定
 
@@ -35,7 +35,28 @@
 
 `message` 和 `details` 不能包含凭据。错误码应稳定并有目录；不要把 Python traceback 原样返回给浏览器。
 
-## 3. 建议 API 资源
+## 3. 已实现的本机接口与建议 API 资源
+
+Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服务进程一次受理一个执行，状态轮询显示当前或最近一次页面执行。通用历史及汇总接口仅返回白名单字段。效果采集明细接口按需读取去凭据后的采集正文。
+
+| 方法与路径 | 用途 | 主要验证 |
+|---|---|---|
+| `GET /api/v1/health` | 本机服务健康状态 | 仅返回状态 |
+| `GET /api/v1/local-jobs` | 列出 `jobs/` 下的 JSON 文件名 | 仅列出顶层常规文件 |
+| `GET /api/v1/local-jobs/preview?file=…` | 查看 Run ID、测试模式、授权目标、执行参数、配置 SHA-256 和可用操作 | 验证配置、目标授权及并发上限，不发送目标请求 |
+| `POST /api/v1/local-runs` | 启动测试或请求续跑效果采集 | 同源、`authorized: true`、预览的文件名、SHA-256 与 `action`，共享执行层校验 Run 锁及快照 |
+| `POST /api/v1/local-runs/{execution_id}/stop` | 请求停止当前执行 | 同源、当前执行 ID。返回 `202` 后通过轮询等待清理完成 |
+| `GET /api/v1/local-execution` | 读取执行状态和错误码 | 进程重启后清空状态，历史 Run 仍在 SQLite |
+| `GET /api/v1/runs` | 按 Run ID 排序读取列表 | `limit`、`cursor` 分页 |
+| `GET /api/v1/runs/{run_id}/report` | 读取白名单汇总字段 | 未写入终态时返回 `409 RUN_NOT_FINALIZED` |
+
+| `GET /api/v1/runs/{run_id}/effect/cases` | 读取效果用例索引 | `offset`、`limit` 分页，每页最多 50 条 |
+| `GET /api/v1/runs/{run_id}/effect/cases/{case_id}` | 读取尝试列表及一步的输入输出预览 | `attempt`、`step_offset`，产物校验后每份最多预览 8 KiB |
+| `GET /api/v1/runs/{run_id}/effect/export?format=…` | 下载整个 Run 的效果明细 | `xlsx`、`json`、`zip`，超过上限返回 `413` |
+
+三个效果接口只适用于已写入终态的本机效果 Run，包含失败和中断的 Run。明细接口区分未记录、采集不完整、校验失败和显示截断。
+
+下表保留长期接口建议。当前的配置预览、页面执行和历史接口以本节上表为准。更多运行细节见[Windows 本机交付说明](development/web-history-delivery.md)。
 
 | 方法与路径 | 用途 | 主要验证 |
 |---|---|---|

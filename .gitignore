@@ -17,3 +17,4 @@ dist/
 htmlcov/
 data/
 runtime/
+node_modules/

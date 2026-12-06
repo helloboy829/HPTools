@@ -44,6 +44,7 @@ class RunStore:
         self.root = root
         self._lock_file = None
         self._db = None
+        self._read_only = False
         self._mutex = threading.RLock()
 
     def __enter__(self) -> "RunStore":
@@ -117,14 +118,40 @@ class RunStore:
                 self._lock_file.close()
                 self._lock_file = None
 
+    @classmethod
+    @contextmanager
+    def open_history(cls, root: Path):
+        """Read a single committed SQLite snapshot without taking ownership of the Run."""
+        store = cls(root)
+        journal = root / "run.sqlite3"
+        try:
+            db = sqlite3.connect(f"{journal.as_uri()}?mode=ro", uri=True, timeout=0.5)
+        except sqlite3.Error:
+            raise RunStoreError("RUN_STORE_ERROR", "history_open_failed") from None
+        try:
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            store._db = db
+            store._read_only = True
+            yield store
+        except sqlite3.Error:
+            raise RunStoreError("RUN_STORE_ERROR", "history_read_failed") from None
+        finally:
+            store._db = None
+            db.close()
+
     @contextmanager
     def _transaction(self):
         with self._mutex:
             if self._db is None:
                 raise RunStoreError("RUN_STORE_ERROR", "journal_not_open")
             try:
-                with self._db:
+                if self._read_only:
                     yield self._db
+                else:
+                    with self._db:
+                        yield self._db
             except sqlite3.Error:
                 raise RunStoreError(
                     "RUN_STORE_ERROR", "journal_transaction_failed"
@@ -257,11 +284,21 @@ class RunStore:
     def records(self) -> list[dict]:
         return list(self.iter_records())
 
-    def iter_records(self):
+    def iter_records(
+        self,
+        *,
+        attempt: tuple[str, int] | None = None,
+        offset: int = 0,
+        limit: int = -1,
+    ):
+        query = "SELECT case_id,attempt_index,step_id,record FROM steps"
+        parameters = ()
+        if attempt is not None:
+            query += " WHERE case_id=? AND attempt_index=?"
+            parameters = attempt
+        query += " ORDER BY case_id,attempt_index,rowid LIMIT ? OFFSET ?"
         with self._transaction() as db:
-            cursor = db.execute(
-                "SELECT case_id,attempt_index,step_id,record FROM steps ORDER BY case_id,attempt_index,rowid"
-            )
+            cursor = db.execute(query, (*parameters, limit, offset))
             while rows := cursor.fetchmany(128):
                 for case_id, index, step_id, record in rows:
                     data = json.loads(record)
@@ -296,12 +333,17 @@ class RunStore:
             row = db.execute("SELECT value FROM metadata WHERE key='status'").fetchone()
         return row[0] if row else "unknown"
 
-    def save_summary(self, summary: dict) -> None:
+    def save_summary(self, summary: dict, *, status: str | None = None) -> None:
+        """Optionally publish a finalized status with the summary in one transaction."""
+        if status is not None and status not in {"completed", "failed"}:
+            raise ValueError("invalid summary status")
         with self._transaction() as db:
             db.execute(
                 "INSERT INTO metadata VALUES ('summary',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (canonical(summary).decode(),),
             )
+            if status is not None:
+                db.execute("UPDATE metadata SET value=? WHERE key='status'", (status,))
 
     def saved_summary(self) -> dict | None:
         with self._transaction() as db:

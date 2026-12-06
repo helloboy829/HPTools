@@ -27,6 +27,10 @@ class EffectSummary:
     total_attempts: int
     evaluation_status: str = "NOT_EVALUATED"
 
+    @property
+    def status(self) -> str:
+        return "completed" if self.completed_cases == self.case_count else "failed"
+
 
 class EffectCoordinator:
     def __init__(

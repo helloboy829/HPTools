@@ -9,31 +9,36 @@ from aiperf.persistence.run_store import RunStore, RunStoreError
 
 def effect_records(store: RunStore, snapshot: dict):
     for case in snapshot["cases"]:
-        history = store.attempts(case["case_id"])
-        completed = next((a for a in history if a["status"] == "completed"), None)
-        status = (
-            "completed"
-            if completed
-            else "not_started"
-            if not history
-            else "interrupted"
-            if history[-1]["status"] in {"running", "interrupted"}
-            else "failed"
+        yield effect_case_record(
+            snapshot["run_id"], case, store.attempts(case["case_id"])
         )
-        yield {
-            "run_id": snapshot["run_id"],
-            "case_id": case["case_id"],
-            "ordinal": case["ordinal"],
-            "status": status,
-            "selected_attempt_index": completed["attempt_index"] if completed else None,
-            "attempt_count": len(history),
-            "error_code": None
-            if completed or not history
-            else "INTERRUPTED"
-            if history[-1]["status"] == "running"
-            else history[-1]["error_code"],
-            "evaluation_status": "NOT_EVALUATED",
-        }
+
+
+def effect_case_record(run_id: str, case: dict, history: list[dict]) -> dict:
+    completed = next((a for a in history if a["status"] == "completed"), None)
+    status = (
+        "completed"
+        if completed
+        else "not_started"
+        if not history
+        else "interrupted"
+        if history[-1]["status"] in {"running", "interrupted"}
+        else "failed"
+    )
+    return {
+        "run_id": run_id,
+        "case_id": case["case_id"],
+        "ordinal": case["ordinal"],
+        "status": status,
+        "selected_attempt_index": completed["attempt_index"] if completed else None,
+        "attempt_count": len(history),
+        "error_code": None
+        if completed or not history
+        else "INTERRUPTED"
+        if history[-1]["status"] == "running"
+        else history[-1]["error_code"],
+        "evaluation_status": "NOT_EVALUATED",
+    }
 
 
 def summarize(store: RunStore) -> dict:

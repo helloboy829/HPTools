@@ -222,7 +222,6 @@ class PerformanceCoordinator:
                         error_code=result.error_code,
                     )
                     if not result.success:
-                        await _disk_call(self.store.set_status, "failed")
                         summary = PerformanceSummary(
                             run_id,
                             "failed",
@@ -242,7 +241,11 @@ class PerformanceCoordinator:
                             monotonic() - preparation_started,
                             measurement_scope="call_only",
                         )
-                        await _disk_call(self.store.save_summary, asdict(summary))
+                        await _disk_call(
+                            self.store.save_summary,
+                            asdict(summary),
+                            status=summary.status,
+                        )
                         return summary
                     prepared[case.case_id] = deepcopy(result.extracted)
                     expires_at = (
@@ -419,7 +422,6 @@ class PerformanceCoordinator:
             raise
         elapsed = monotonic() - started
         expired = expired or bool(errors.get("PREPARED_CONTEXT_EXPIRED"))
-        await _disk_call(self.store.set_status, "failed" if expired else "completed")
         summary = PerformanceSummary(
             run_id,
             "failed" if expired else "completed",
@@ -443,5 +445,7 @@ class PerformanceCoordinator:
             preparation_seconds,
             measurement_scope=self.config.measurement_scope,
         )
-        await _disk_call(self.store.save_summary, asdict(summary))
+        await _disk_call(
+            self.store.save_summary, asdict(summary), status=summary.status
+        )
         return summary

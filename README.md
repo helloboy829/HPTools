@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。SSE/AI 指标、Web 页面、可执行任务/结果包、Worker 和完整离线发行包仍待开发。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。页面编辑配置、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
 
 ## 文档入口
 
@@ -70,3 +70,18 @@ POSIX shell:
 ```sh
 PYTHONPATH=src python -m unittest discover -s tests/unit -v
 ```
+
+## Windows 本机执行与报告
+
+开发环境在仓库根目录构建页面并安装 Web 依赖。Node.js 只在构建阶段使用。
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+python -m pip install -e ".[web]"
+python -m aiperf serve --workspace "D:\AI-PERF\runtime"
+```
+
+`--workspace` 使用绝对路径，可以复用已有的 CLI 工作区。将任务配置放入 `<workspace>/jobs/`，数据和附件保持相对于配置文件的路径。配置中的 `target.authorization_acknowledged` 必须为 `true`。在 `http://127.0.0.1:8000/` 选择配置，核对目标和执行参数，勾选授权后启动。端口占用时可添加 `--port 8765`。详见[任务配置示例](examples/local-execution/README.md)。
+
+内网运行需要 Windows 上的 Python 或 Conda、浏览器，以及配套的本地 wheel。FastAPI 同时提供页面和 API，SQLite 随 Python 使用，无需另外部署服务。安装命令和使用限制见[Windows 本机交付说明](docs/development/web-history-delivery.md)。
