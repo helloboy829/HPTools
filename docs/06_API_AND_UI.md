@@ -4,7 +4,7 @@
 
 本文件规定 Windows 管理端的 API/UI 职责和建议接口。该接口基线是为补齐现有规格提出的建议，正式实施前需要和前端、运维及单用户/多用户边界一起评审。Linux 不提供管理 Web API。
 
-2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。当前页面支持从已准备的本机配置执行效果与性能测试，已实现接口见下文。
+2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。当前页面提供「本机测试」和「请求调试」两个入口。可选择已准备的配置，或从单条请求生成单用例配置。已实现接口见下文。
 
 ## 2. API 约定
 
@@ -42,6 +42,9 @@ Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服�
 | 方法与路径 | 用途 | 主要验证 |
 |---|---|---|
 | `GET /api/v1/health` | 本机服务健康状态 | 仅返回状态 |
+| `POST /api/v1/requests/parse-curl` | 将单条 POSIX / 浏览器 bash cURL 解析为请求草稿 | 同源 JSON。输入 `command`，返回 `draft`、`body_source`、凭据引用及附件/重定向提示。解析过程不联网 |
+| `POST /api/v1/requests/send-once` | 发送一次请求并返回状态、耗时和有界文本预览 | 同源 JSON。校验 `draft`、`origin`、`authorized: true`，可提交 `timeout_seconds` 和临时 `credentials`。与本机测试互斥 |
+| `POST /api/v1/local-jobs/from-request` | 保存请求为本机效果或性能任务 | 同源 JSON。校验草稿和授权，性能设置 `concurrency`，`request_count` 和 `duration_seconds` 二选一。返回 `201` 和配置名、Run ID、凭据环境变量名 |
 | `GET /api/v1/local-jobs` | 列出 `jobs/` 下的 JSON 文件名 | 仅列出顶层常规文件 |
 | `GET /api/v1/local-jobs/preview?file=…` | 查看 Run ID、测试模式、授权目标、执行参数、配置 SHA-256 和可用操作 | 验证配置、目标授权及并发上限，不发送目标请求 |
 | `POST /api/v1/local-runs` | 启动测试或请求续跑效果采集 | 同源、`authorized: true`、预览的文件名、SHA-256 与 `action`，共享执行层校验 Run 锁及快照 |
@@ -49,14 +52,15 @@ Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服�
 | `GET /api/v1/local-execution` | 读取执行状态和错误码 | 进程重启后清空状态，历史 Run 仍在 SQLite |
 | `GET /api/v1/runs` | 按 Run ID 排序读取列表 | `limit`、`cursor` 分页 |
 | `GET /api/v1/runs/{run_id}/report` | 读取白名单汇总字段 | 未写入终态时返回 `409 RUN_NOT_FINALIZED` |
-
 | `GET /api/v1/runs/{run_id}/effect/cases` | 读取效果用例索引 | `offset`、`limit` 分页，每页最多 50 条 |
 | `GET /api/v1/runs/{run_id}/effect/cases/{case_id}` | 读取尝试列表及一步的输入输出预览 | `attempt`、`step_offset`，产物校验后每份最多预览 8 KiB |
 | `GET /api/v1/runs/{run_id}/effect/export?format=…` | 下载整个 Run 的效果明细 | `xlsx`、`json`、`zip`，超过上限返回 `413` |
 
 三个效果接口只适用于已写入终态的本机效果 Run，包含失败和中断的 Run。明细接口区分未记录、采集不完整、校验失败和显示截断。
 
-下表保留长期接口建议。当前的配置预览、页面执行和历史接口以本节上表为准。更多运行细节见[Windows 本机交付说明](development/web-history-delivery.md)。
+请求调试接口的 JSON 请求体上限为 256 KiB。试发最多读取 4 MiB 响应，UTF-8 预览上限为 64 KiB，关闭重试和重定向。保存生成一个 `aiperf-local/1` 配置和单用例 JSONL，配置只存凭据引用和环境变量名。页面上的文件参数只作路径提示。批量导入和多步骤编排仍使用独立的功能设计。
+
+下表保留长期接口建议。当前实现以本节上表为准。更多运行细节见[Windows 本机交付说明](development/web-history-delivery.md)。
 
 | 方法与路径 | 用途 | 主要验证 |
 |---|---|---|
@@ -64,7 +68,6 @@ Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服�
 | `GET/POST /api/v1/environments` | 查询/创建 API 环境 | URL、名称和安全策略 |
 | `GET/PATCH/DELETE /api/v1/environments/{id}` | 管理环境 | 被任务引用时的删除策略 |
 | `POST /api/v1/environments/{id}/connectivity-check` | 低负载连通性检查 | 单独确认，不等同压力测试 |
-| `POST /api/v1/requests/parse-curl` | cURL 文本转草稿 | 永不执行命令；返回不支持选项和警告 |
 | `GET/POST /api/v1/request-specs` | 管理请求/工作流定义 | step ID、变量引用、规则 Schema |
 | `GET/PATCH/DELETE /api/v1/request-specs/{id}` | 修改请求定义 | 被历史 Run 快照引用时保留版本 |
 | `POST /api/v1/datasets` | 创建数据集元信息 | 格式、大小和文件数量限制 |

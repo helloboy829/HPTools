@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const emit = defineEmits(['report'])
+const props = defineProps({ selectedJob: { type: Object, default: null } })
 const files = ref([])
 const file = ref('')
 const job = ref(null)
@@ -30,24 +31,30 @@ async function request(path, data) {
   return payload
 }
 
-async function refresh(reloadFiles = false) {
+let refreshRevision = 0
+async function refresh(reloadFiles = false, preferred = null) {
+  const revision = ++refreshRevision
   loading.value = true
   job.value = null
   confirmed.value = false
   error.value = ''
   try {
     if (reloadFiles) {
-      files.value = (await request('/api/v1/local-jobs')).items
+      const catalog = await request('/api/v1/local-jobs')
+      if (revision !== refreshRevision) return
+      files.value = catalog.items
+      if (preferred && files.value.includes(preferred)) file.value = preferred
       if (!files.value.includes(file.value)) file.value = files.value[0] ?? ''
     }
     if (file.value) {
       const params = new URLSearchParams({ file: file.value })
-      job.value = await request(`/api/v1/local-jobs/preview?${params}`)
+      const result = await request(`/api/v1/local-jobs/preview?${params}`)
+      if (revision === refreshRevision) job.value = result
     }
   } catch (problem) {
-    error.value = problem.message
+    if (revision === refreshRevision) error.value = problem.message
   } finally {
-    loading.value = false
+    if (revision === refreshRevision) loading.value = false
   }
 }
 
@@ -95,6 +102,10 @@ function stop() {
   if (!active.value) return
   void mutate(`/api/v1/local-runs/${execution.value.execution_id}/stop`, {})
 }
+
+watch(() => props.selectedJob, selected => {
+  if (selected) void refresh(true, selected.file)
+})
 
 onMounted(() => { void refresh(true); void poll() })
 onUnmounted(() => { disposed = true; clearTimeout(timer) })

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import LocalExecution from './LocalExecution.vue'
 import EffectDetails from './EffectDetails.vue'
+import RequestLab from './RequestLab.vue'
 
 const statuses = {
   completed: '已结束',
@@ -9,6 +10,12 @@ const statuses = {
   failed: '运行失败',
   running: '未写入终态',
   unavailable: '日志不可读',
+}
+const view = ref('runs')
+const selectedJob = ref(null)
+function selectJob(file) {
+  selectedJob.value = { file }
+  view.value = 'runs'
 }
 const runs = ref([])
 const cursorStack = ref([null])
@@ -111,108 +118,115 @@ onUnmounted(() => {
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand"><span class="brand-mark" aria-hidden="true">AP</span><strong>AI-PERF</strong></div>
+      <nav class="topnav" aria-label="主导航">
+        <button type="button" :aria-current="view === 'runs' ? 'page' : undefined" @click="view = 'runs'">本机测试</button>
+        <button type="button" :aria-current="view === 'requests' ? 'page' : undefined" @click="view = 'requests'">请求调试</button>
+      </nav>
       <span class="workspace"><span class="dot" aria-hidden="true"></span> 本机</span>
     </div>
   </header>
 
   <main class="layout">
-    <div class="page-heading">
-      <div>
-        <h1>效果与性能测试</h1>
-        <p>执行本机测试，查看采集与性能报告。</p>
+    <RequestLab v-show="view === 'requests'" @job-selected="selectJob" />
+    <div v-show="view === 'runs'">
+      <div class="page-heading">
+        <div>
+          <h1>效果与性能测试</h1>
+          <p>执行本机测试，查看采集与性能报告。</p>
+        </div>
+        <button class="button" type="button" :disabled="listLoading" @click="loadPage()">
+          {{ listLoading ? '读取中…' : '刷新记录' }}
+        </button>
       </div>
-      <button class="button" type="button" :disabled="listLoading" @click="loadPage()">
-        {{ listLoading ? '读取中…' : '刷新记录' }}
-      </button>
-    </div>
 
-    <LocalExecution @report="(id) => loadPage(cursorStack, id)" />
+      <LocalExecution :selected-job="selectedJob" @report="(id) => loadPage(cursorStack, id)" />
 
-    <div class="history-grid">
-      <aside class="panel sidebar" aria-labelledby="list-title" :aria-busy="listLoading">
-        <div class="section-heading">
-          <h2 id="list-title">运行记录</h2>
-          <span>按 ID 排序</span>
-        </div>
-        <p v-if="listError" class="list-note" role="alert">{{ listError }}</p>
-        <p v-else-if="!runs.length" class="list-note">
-          {{ listLoading ? '正在读取记录…' : '这一页还没有运行记录。' }}
-        </p>
-        <ul v-else class="run-list" aria-label="运行记录">
-          <li v-for="run in runs" :key="run.run_id">
-            <button type="button" class="run-item" :aria-current="selected === run.run_id ? 'true' : undefined"
-              @click="selectRun(run.run_id)">
-              <span class="run-id">{{ run.run_id }}</span>
-              <span class="run-state" :class="run.status"><span class="dot" aria-hidden="true"></span>{{ statuses[run.status] }}</span>
-            </button>
-          </li>
-        </ul>
-        <div v-if="page > 1 || nextCursor" class="pagination" aria-label="运行记录分页">
-          <button type="button" class="button" :disabled="page === 1 || listLoading"
-            @click="loadPage(cursorStack.slice(0, -1))">上一页</button>
-          <span>第 {{ page }} 页</span>
-          <button type="button" class="button" :disabled="!nextCursor || listLoading"
-            @click="loadPage([...cursorStack, nextCursor])">下一页</button>
-        </div>
-      </aside>
-
-      <section class="panel report" aria-label="运行报告" :aria-busy="reportLoading">
-        <template v-if="report">
-          <div class="report-heading">
-            <div>
-              <div class="eyebrow">{{ report.test_kind === 'effect' ? '效果采集' : '性能测试' }}</div>
-              <h2 class="report-id">{{ report.run_id }}</h2>
-            </div>
-            <span class="pill" :class="report.status"><span class="dot" aria-hidden="true"></span>{{ statuses[report.status] }}</span>
+      <div class="history-grid">
+        <aside class="panel sidebar" aria-labelledby="list-title" :aria-busy="listLoading">
+          <div class="section-heading">
+            <h2 id="list-title">运行记录</h2>
+            <span>按 ID 排序</span>
           </div>
-
-          <dl class="metrics" aria-label="关键指标">
-            <div v-for="[label, value, hint] in metrics" :key="label" class="metric">
-              <dt>{{ label }}</dt><dd>{{ value }}</dd><small>{{ hint }}</small>
-            </div>
-          </dl>
-
-          <div v-if="report.test_kind === 'effect'" class="details">
-            <div class="detail-title"><h3>用例覆盖</h3><span>答案未评估</span></div>
-            <progress v-if="report.case_count > 0" :max="report.case_count" :value="report.completed_cases"
-              :aria-label="`采集完成 ${report.completed_cases} / ${report.case_count}`"></progress>
-            <dl class="facts">
-              <div><dt>已采集</dt><dd>{{ number(report.completed_cases) }}</dd></div>
-              <div><dt>失败</dt><dd>{{ number(report.failed_cases) }}</dd></div>
-              <div><dt>中断</dt><dd>{{ number(report.interrupted_cases) }}</dd></div>
-              <div><dt>未开始</dt><dd>{{ number(report.not_started_cases) }}</dd></div>
-            </dl>
-            <p class="muted">登记产物 {{ number(report.recorded_artifact_bytes) }} 字节。完整性可通过采集包导出校验。</p>
+          <p v-if="listError" class="list-note" role="alert">{{ listError }}</p>
+          <p v-else-if="!runs.length" class="list-note">
+            {{ listLoading ? '正在读取记录…' : '这一页还没有运行记录。' }}
+          </p>
+          <ul v-else class="run-list" aria-label="运行记录">
+            <li v-for="run in runs" :key="run.run_id">
+              <button type="button" class="run-item" :aria-current="selected === run.run_id ? 'true' : undefined"
+                @click="selectRun(run.run_id)">
+                <span class="run-id">{{ run.run_id }}</span>
+                <span class="run-state" :class="run.status"><span class="dot" aria-hidden="true"></span>{{ statuses[run.status] }}</span>
+              </button>
+            </li>
+          </ul>
+          <div v-if="page > 1 || nextCursor" class="pagination" aria-label="运行记录分页">
+            <button type="button" class="button" :disabled="page === 1 || listLoading"
+              @click="loadPage(cursorStack.slice(0, -1))">上一页</button>
+            <span>第 {{ page }} 页</span>
+            <button type="button" class="button" :disabled="!nextCursor || listLoading"
+              @click="loadPage([...cursorStack, nextCursor])">下一页</button>
           </div>
-          <div v-else class="details">
-            <div class="detail-title"><h3>事务时延</h3><span>毫秒</span></div>
-            <dl class="facts">
-              <div v-for="percent in [50, 90, 95, 99]" :key="percent">
-                <dt>P{{ percent }}</dt><dd>{{ number(report.latency_ms[`p${percent}`], decimal) }}</dd>
+        </aside>
+
+        <section class="panel report" aria-label="运行报告" :aria-busy="reportLoading">
+          <template v-if="report">
+            <div class="report-heading">
+              <div>
+                <div class="eyebrow">{{ report.test_kind === 'effect' ? '效果采集' : '性能测试' }}</div>
+                <h2 class="report-id">{{ report.run_id }}</h2>
+              </div>
+              <span class="pill" :class="report.status"><span class="dot" aria-hidden="true"></span>{{ statuses[report.status] }}</span>
+            </div>
+
+            <dl class="metrics" aria-label="关键指标">
+              <div v-for="[label, value, hint] in metrics" :key="label" class="metric">
+                <dt>{{ label }}</dt><dd>{{ value }}</dd><small>{{ hint }}</small>
               </div>
             </dl>
-            <p class="muted">使用最近秩法统计已完成事务，包含失败，排除取消。</p>
-            <div class="detail-title separated"><h3>执行口径</h3>
-              <span>{{ report.measurement_scope === 'call_only' ? '仅业务调用' : '完整链路' }}</span>
-            </div>
-            <dl class="facts">
-              <div><dt>正式 HTTP</dt><dd>{{ number(report.http_requests) }}</dd></div>
-              <div><dt>准备 HTTP</dt><dd>{{ number(report.preparation_http_requests) }}</dd></div>
-              <div><dt>取消事务</dt><dd>{{ number(report.cancelled_count) }}</dd></div>
-              <div><dt>未确认尝试</dt><dd>{{ number(report.uncertain_attempts) }}</dd></div>
-            </dl>
-            <p class="muted">TTFT 暂不可测。当前运行日志缺少流式协议指标。</p>
-          </div>
 
-          <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" />
-          <details class="snapshot"><summary>快照 SHA-256</summary><code>{{ report.snapshot_sha256 }}</code></details>
-        </template>
-        <div v-else class="message" role="status">
-          <template v-if="reportLoading || (listLoading && !selected)"><h2>正在读取</h2></template>
-          <template v-else-if="reportError"><h2>{{ reportError.title }}</h2><p>{{ reportError.text }}</p></template>
-          <template v-else><h2>暂无报告</h2><p>完成一次效果采集或性能测试后，这里会显示报告。</p></template>
-        </div>
-      </section>
+            <div v-if="report.test_kind === 'effect'" class="details">
+              <div class="detail-title"><h3>用例覆盖</h3><span>答案未评估</span></div>
+              <progress v-if="report.case_count > 0" :max="report.case_count" :value="report.completed_cases"
+                :aria-label="`采集完成 ${report.completed_cases} / ${report.case_count}`"></progress>
+              <dl class="facts">
+                <div><dt>已采集</dt><dd>{{ number(report.completed_cases) }}</dd></div>
+                <div><dt>失败</dt><dd>{{ number(report.failed_cases) }}</dd></div>
+                <div><dt>中断</dt><dd>{{ number(report.interrupted_cases) }}</dd></div>
+                <div><dt>未开始</dt><dd>{{ number(report.not_started_cases) }}</dd></div>
+              </dl>
+              <p class="muted">登记产物 {{ number(report.recorded_artifact_bytes) }} 字节。完整性可通过采集包导出校验。</p>
+            </div>
+            <div v-else class="details">
+              <div class="detail-title"><h3>事务时延</h3><span>毫秒</span></div>
+              <dl class="facts">
+                <div v-for="percent in [50, 90, 95, 99]" :key="percent">
+                  <dt>P{{ percent }}</dt><dd>{{ number(report.latency_ms[`p${percent}`], decimal) }}</dd>
+                </div>
+              </dl>
+              <p class="muted">使用最近秩法统计已完成事务，包含失败，排除取消。</p>
+              <div class="detail-title separated"><h3>执行口径</h3>
+                <span>{{ report.measurement_scope === 'call_only' ? '仅业务调用' : '完整链路' }}</span>
+              </div>
+              <dl class="facts">
+                <div><dt>正式 HTTP</dt><dd>{{ number(report.http_requests) }}</dd></div>
+                <div><dt>准备 HTTP</dt><dd>{{ number(report.preparation_http_requests) }}</dd></div>
+                <div><dt>取消事务</dt><dd>{{ number(report.cancelled_count) }}</dd></div>
+                <div><dt>未确认尝试</dt><dd>{{ number(report.uncertain_attempts) }}</dd></div>
+              </dl>
+              <p class="muted">TTFT 暂不可测。当前运行日志缺少流式协议指标。</p>
+            </div>
+
+            <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" />
+            <details class="snapshot"><summary>快照 SHA-256</summary><code>{{ report.snapshot_sha256 }}</code></details>
+          </template>
+          <div v-else class="message" role="status">
+            <template v-if="reportLoading || (listLoading && !selected)"><h2>正在读取</h2></template>
+            <template v-else-if="reportError"><h2>{{ reportError.title }}</h2><p>{{ reportError.text }}</p></template>
+            <template v-else><h2>暂无报告</h2><p>完成一次效果采集或性能测试后，这里会显示报告。</p></template>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 </template>

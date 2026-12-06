@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from time import monotonic
+from time import perf_counter
 
 from aiperf.datasets.models import DatasetCase
 from aiperf.requests import RequestStep
@@ -85,7 +85,7 @@ class WorkflowRunner:
             or case.case_id != identity.case_id
         ):
             raise ValueError("case and identity must match")
-        started = monotonic()
+        started = perf_counter()
         results: list[StepResult] = []
         step_ids = [step.step_id for step in self.spec.request.steps]
         start_index = step_ids.index(start_at_step) if start_at_step is not None else 0
@@ -111,7 +111,7 @@ class WorkflowRunner:
                 continue
             response = None
             try:
-                remaining = timeout_seconds - (monotonic() - started)
+                remaining = timeout_seconds - (perf_counter() - started)
                 if remaining <= 0:
                     raise TimeoutError
                 async with asyncio.timeout(remaining):
@@ -170,6 +170,6 @@ class WorkflowRunner:
             tuple(results),
             failure is None,
             failure,
-            (monotonic() - started) * 1000,
+            (perf_counter() - started) * 1000,
             extracted,
         )

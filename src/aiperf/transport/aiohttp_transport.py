@@ -9,7 +9,7 @@ import json
 import re
 import socket
 import ssl
-from time import monotonic
+from time import perf_counter
 from types import MappingProxyType
 
 import aiohttp
@@ -244,7 +244,7 @@ class AiohttpTransport:
                 response_complete=False,
             )
             if started is not None:
-                details["elapsed_ms"] = (monotonic() - started) * 1000
+                details["elapsed_ms"] = (perf_counter() - started) * 1000
             error.details = details
             return error
 
@@ -272,7 +272,7 @@ class AiohttpTransport:
                             payload.set_content_disposition("form-data", name=part.name)
                     data = writer
                 session = await self._get_session()
-                started = monotonic()
+                started = perf_counter()
                 # Also bound asynchronous sink work; ClientTimeout alone only
                 # covers aiohttp's I/O, not time spent awaiting the caller's sink.
                 async with asyncio.timeout(total):
@@ -288,7 +288,7 @@ class AiohttpTransport:
                         raise_for_status=False,
                     ) as response:
                         response_status = response.status
-                        headers_ms = (monotonic() - started) * 1000
+                        headers_ms = (perf_counter() - started) * 1000
                         cached = bytearray()
                         received = 0
                         first_byte_ms = None
@@ -296,7 +296,7 @@ class AiohttpTransport:
                             if not chunk:
                                 continue
                             if first_byte_ms is None:
-                                first_byte_ms = (monotonic() - started) * 1000
+                                first_byte_ms = (perf_counter() - started) * 1000
                             received += len(chunk)
                             if received > self._limits.max_response_bytes:
                                 raise TransportError(
@@ -332,7 +332,7 @@ class AiohttpTransport:
                             received_bytes=received,
                             body_truncated=received > len(cached),
                             response_complete=True,
-                            elapsed_ms=(monotonic() - started) * 1000,
+                            elapsed_ms=(perf_counter() - started) * 1000,
                             response_headers_ms=headers_ms,
                             first_body_byte_ms=first_byte_ms,
                         )

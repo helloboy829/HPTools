@@ -25,6 +25,14 @@ from .effect_details import case_detail, case_page
 from .effect_exports import export_effect
 from .execution import CONFIG_ERRORS, LocalJobError, LocalRuns
 from .history import History
+from .request_lab import (
+    CurlInput,
+    JobInput,
+    RequestLab,
+    TrialInput,
+    import_curl,
+    read_payload,
+)
 
 DIST = Path(__file__).resolve().parent / "dist"
 ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
@@ -119,6 +127,7 @@ def require_same_origin(request: Request):
 def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
     history = History(workspace)
     local = LocalRuns(workspace)
+    request_lab = RequestLab(workspace, lambda: local.task is not None)
     download_slot = BoundedSemaphore(1)
 
     @asynccontextmanager
@@ -206,6 +215,8 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
                 422, "AUTHORIZATION_REQUIRED", "启动前请确认有权测试所列目标。"
             )
         job = await asyncio.to_thread(prepare, payload.file)
+        if request_lab.trial_active:
+            raise LocalJobError(409, "LOCAL_RUN_BUSY", "请等待当前调试请求结束。")
         return local.start(job, payload.sha256, payload.action)
 
     @app.post(
@@ -217,6 +228,25 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
         execution_id: Annotated[str, ApiPath(pattern=r"^[0-9a-f]{32}$")],
     ):
         return local.stop(execution_id)
+
+    @app.post(
+        "/api/v1/requests/parse-curl", dependencies=[Depends(require_same_origin)]
+    )
+    async def parse_request_curl(request: Request):
+        payload = await read_payload(request, CurlInput)
+        return import_curl(payload)
+
+    @app.post("/api/v1/requests/send-once", dependencies=[Depends(require_same_origin)])
+    async def send_request_once(request: Request):
+        return await request_lab.trial(await read_payload(request, TrialInput))
+
+    @app.post(
+        "/api/v1/local-jobs/from-request",
+        status_code=201,
+        dependencies=[Depends(require_same_origin)],
+    )
+    async def save_request_job(request: Request):
+        return await request_lab.save(await read_payload(request, JobInput))
 
     @app.get("/api/v1/runs")
     def runs(

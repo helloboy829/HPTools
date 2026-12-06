@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。页面编辑配置、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」已接通单条 cURL 导入、编辑、试发和保存为本机任务。页面批量数据映射、多步骤编排、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
 
 ## 文档入口
 
@@ -42,7 +42,7 @@ AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试�
 - 第一阶段通过标准 ZIP 任务包/结果包离线交换，不依赖两端网络互通。
 - 第一阶段并发硬上限为 100；自动 SSH/SFTP 传输属于后续阶段。
 - 效果测试逐条采集并导出脱敏业务输入输出；性能测试复用数据，支持请求数/持续时间二选一停止。
-- 本地 CLI 已支持效果有界重试/续跑/失败子 Run；性能不重试、不评价答案内容，默认完整链路，也可显式配置准备步骤与 ID 有效期后仅测业务调用。页面与跨端包接入仍待实现。
+- 本地 CLI 已支持效果有界重试/续跑/失败子 Run；性能不重试、不评价答案内容，默认完整链路，也可显式配置准备步骤与 ID 有效期后仅测业务调用。页面已支持运行已有配置及续跑效果采集，页面创建失败子 Run 和跨端包仍待实现。
 - TTFT、ITL、token 吞吐量按协议能力和可信计数提供，blocking 接口不以完整响应耗时冒充 TTFT。
 - 真实凭据不能进入普通配置导出、任务包、日志、错误明细或报告。
 
@@ -83,5 +83,7 @@ python -m aiperf serve --workspace "D:\AI-PERF\runtime"
 ```
 
 `--workspace` 使用绝对路径，可以复用已有的 CLI 工作区。将任务配置放入 `<workspace>/jobs/`，数据和附件保持相对于配置文件的路径。配置中的 `target.authorization_acknowledged` 必须为 `true`。在 `http://127.0.0.1:8000/` 选择配置，核对目标和执行参数，勾选授权后启动。端口占用时可添加 `--port 8765`。详见[任务配置示例](examples/local-execution/README.md)。
+
+也可在「请求调试」粘贴浏览器的 **Copy as cURL (bash)** 或新建请求，编辑参数并确认目标后试发。保存为效果或性能任务后，点击「前往本机测试」即可选中新配置。当前页面生成一条使用固定请求参数的示例用例。需要批量数据或多步骤时，可按示例准备任务 JSON。
 
 内网运行需要 Windows 上的 Python 或 Conda、浏览器，以及配套的本地 wheel。FastAPI 同时提供页面和 API，SQLite 随 Python 使用，无需另外部署服务。安装命令和使用限制见[Windows 本机交付说明](docs/development/web-history-delivery.md)。

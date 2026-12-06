@@ -6,6 +6,7 @@ Windows 首先覆盖效果采集和性能测试的执行。FastAPI 以单进程�
 
 ```text
 Vue → FastAPI 本机执行与报告 API
+      ├─ cURL 草稿 → 单次 HTTP 试发 / 保存本机任务
       ├─ jobs/ JSON → 共享任务入口 → 效果/性能协调器 → 授权的目标 API
       └─ Run 历史   → 只读 SQLite  → 既有汇总逻辑
 CLI ───────────────→ 共享任务入口
@@ -25,6 +26,15 @@ CLI ───────────────→ 共享任务入口
 5. 可在页面请求停止。程序结束在途任务的清理后，已生成的 Run 可查看部分报告。初始化期间停止可能没有产生运行日志，可以刷新配置检查后重新启动。
 
 页面一次执行一个任务，无队列。这个限制仅作用于当前 Web 服务进程。同一 Run ID 另有持久化 Run 锁，不同 ID 的 CLI 执行需按目标承载能力另行安排。页面当前执行状态随进程重启清空，Run 日志留在工作区。历史列表按 ID 排序，报告查询时聚合，大型 Run 可能耗时。历史中的 `running` 只表示日志尚未写入终态，也可能来自非正常退出的进程。效果报告的登记字节数来自日志，采集包导出会校验实际产物。
+
+## 从请求调试创建任务
+
+1. 在「请求调试」粘贴单条 **Copy as cURL (bash)**，或点击「新建空白请求」。检查方法、URL、查询参数、请求头和正文。重复的查询参数和请求头按编辑顺序保留，URL 查询参数填入独立的参数区。
+2. 检查目标并勾选授权，按需填入临时凭据，点击「发送一次」。页面显示 HTTP 状态、耗时和去除已知凭据后的有界文本预览。临时凭据在发起试发时清空。
+3. 选择「效果采集」或「性能测试」，点击「保存任务」。效果模板使用单用例，性能模板使用该用例循环执行，支持并发和按请求数或时长停止。两类配置都复用这份固定请求草稿。
+4. 点击「前往本机测试」选中新配置，再次核对目标及参数后启动。有凭据引用的配置，运行前须在启动服务的环境设置页面列出的 `AIPERF_SECRET_<NAME>`。每次保存生成新的 Run ID。
+
+`src/aiperf/web/request_lab.py` 复用 cURL 解析、HTTP 传输和任务验证。`src/aiperf/web/app.py` 注册三个同源 JSON 接口。`frontend/src/RequestLab.vue` 与 `RequestPairs.vue` 提供草稿和参数编辑，`App.vue` 与 `LocalExecution.vue` 负责页面切换与新配置选择。草稿中的文件路径只作提示，绑定附件需使用受管理的任务配置。Windows cmd/PowerShell cURL 方言、页面数据集映射和多步骤编排尚待开发。
 
 ## 效果采集明细与导出
 
@@ -67,10 +77,12 @@ python -m aiperf serve --workspace 'D:\AI-PERF\runtime'
 ```powershell
 python -W error::ResourceWarning -m unittest discover -s tests/unit -q
 ruff check --isolated --config 'lint.select=["E4","E7","E9","F"]' src tests
-ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_job.py src/aiperf/application/effect.py src/aiperf/application/performance.py src/aiperf/persistence/run_store.py src/aiperf/web tests/unit/test_web_history.py tests/unit/test_web_execution.py tests/unit/test_web_effect_details.py
+ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_job.py src/aiperf/application/effect.py src/aiperf/application/performance.py src/aiperf/transport/aiohttp_transport.py src/aiperf/workflows/runner.py src/aiperf/persistence/run_store.py src/aiperf/web tests/unit/test_web_history.py tests/unit/test_web_execution.py tests/unit/test_web_effect_details.py tests/unit/test_web_request_lab.py tests/unit/test_performance_execution.py
 ```
 
 - Windows x64 / Python 3.11.11 上通过 241 项单元及本机集成测试，覆盖历史及报告、效果执行和停止续跑、性能两种停止条件，以及授权、路径、配置变更和并发校验。
 - 使用 `--no-index --no-cache-dir` 从本地 wheel 目录安装到仓库外的空环境。经安装后的 CLI 启动服务，在含中文和空格的工作区读取页面资源、运行两类任务、读取报告，并验证效果明细和三种导出。
 - 独立应用内浏览器以本机合成数据验证效果采集、按次数完成性能测试、按时长开始并手动停止，以及相应的报告。用同一预览验证展开效果用例和下载 Excel、JSON、ZIP。
-- 当前通过 CLI 创建失败子 Run。页面配置编辑、数据集导入、SSE 指标、Linux Worker 及企业环境部署验收待推进。
+- 请求调试阶段在 Windows 验证从 cURL 导入和编辑到本机 HTTP 试发，再分别保存并执行效果和性能任务。浏览器验证效果 Run 的采集明细入口，并得到 3 个成功的性能事务。 HTTP、事务和性能采样窗口改用高精度单调时钟，本机复测得到非零 P95。`tests/unit/test_web_request_lab.py` 覆盖同源与授权校验、凭据遮盖、禁止自动重定向、互斥执行以及两种任务的保存和运行。
+- 当前版通过 246 项单元及本机集成测试和 Vue 生产构建。新 wheel 在仓库外的干净环境中通过本地依赖离线安装，验证请求调试、效果/性能执行和三种效果导出。
+- 当前通过 CLI 创建失败子 Run。页面批量数据导入与字段绑定、SSE 指标和 Linux Worker 待开发。请求调试阶段未做 Linux 和真实内网目标验收。

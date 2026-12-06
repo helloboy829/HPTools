@@ -1,5 +1,5 @@
 from dataclasses import replace
-from time import monotonic
+from time import perf_counter
 import unittest
 from unittest.mock import patch
 
@@ -143,13 +143,15 @@ class PerformanceExecutionTests(unittest.IsolatedAsyncioTestCase):
 
             def clock():
                 history = store.attempts("prepare-1")
-                return monotonic() + (
+                return perf_counter() + (
                     3600 if history and history[-1]["status"] == "completed" else 0
                 )
 
             # Advance the coordinator clock after preparation is committed.
             # Microsecond TTLs depend on Windows clock resolution and are flaky.
-            with patch("aiperf.application.performance.monotonic", side_effect=clock):
+            with patch(
+                "aiperf.application.performance.perf_counter", side_effect=clock
+            ):
                 result = await PerformanceCoordinator(
                     self.spec, self.transport(), store, config
                 ).run("perf", self.cases(1))

@@ -4,7 +4,7 @@ import asyncio
 from collections import Counter
 from copy import deepcopy
 from dataclasses import asdict, dataclass
-from time import monotonic
+from time import perf_counter
 
 from aiperf.application.http_workflow import HttpWorkflowAttempt
 from aiperf.application.serialization import case_document, workflow_document
@@ -145,7 +145,7 @@ class PerformanceCoordinator:
             received
         ) = maximum = 0
         errors = Counter()
-        started = monotonic()
+        started = perf_counter()
         deadline = (
             started + self.config.duration_seconds
             if self.config.duration_seconds is not None
@@ -163,7 +163,7 @@ class PerformanceCoordinator:
                 raise ValueError(
                     "call_only must select a business step after preparation steps"
                 )
-            preparation_started = monotonic()
+            preparation_started = perf_counter()
             try:
                 for index, case in enumerate(cases, 1):
                     key = f"prepare-{index}"
@@ -180,7 +180,7 @@ class PerformanceCoordinator:
                         timeout_seconds=self.config.transaction_timeout_seconds,
                         stop_before_step=start_step,
                     )
-                    context_expires = monotonic() + self.config.prepared_ttl_seconds
+                    context_expires = perf_counter() + self.config.prepared_ttl_seconds
                     preparation_http += sum(
                         bool(v.get("network_attempted")) for v in adapter.facts.values()
                     )
@@ -238,7 +238,7 @@ class PerformanceCoordinator:
                             0,
                             {result.error_code: 1},
                             preparation_http,
-                            monotonic() - preparation_started,
+                            perf_counter() - preparation_started,
                             measurement_scope="call_only",
                         )
                         await _disk_call(
@@ -256,9 +256,9 @@ class PerformanceCoordinator:
             except BaseException:
                 await _disk_call(self.store.set_status, "interrupted")
                 raise
-            preparation_seconds = monotonic() - preparation_started
+            preparation_seconds = perf_counter() - preparation_started
             # Preparation is excluded from the formal dispatch and metric window.
-            started = monotonic()
+            started = perf_counter()
             deadline = (
                 started + self.config.duration_seconds
                 if self.config.duration_seconds is not None
@@ -273,7 +273,7 @@ class PerformanceCoordinator:
             adapter = HttpWorkflowAttempt(self.transport, self.spec, identity=identity)
 
             async def measured_send(step):
-                if expires_at is not None and monotonic() >= expires_at:
+                if expires_at is not None and perf_counter() >= expires_at:
                     raise WorkflowError(
                         "PREPARED_CONTEXT_EXPIRED", "prepared_reference_expired"
                     )
@@ -373,16 +373,16 @@ class PerformanceCoordinator:
                         self.config.request_count is None
                         or scheduled < self.config.request_count
                     )
-                    and (deadline is None or monotonic() < deadline)
-                    and (expires_at is None or monotonic() < expires_at)
+                    and (deadline is None or perf_counter() < deadline)
+                    and (expires_at is None or perf_counter() < expires_at)
                 ):
                     scheduled += 1
                     pending.add(asyncio.create_task(execute(scheduled)))
                     maximum = max(maximum, len(pending))
-                if expires_at is not None and monotonic() >= expires_at:
+                if expires_at is not None and perf_counter() >= expires_at:
                     expired = True
                     break
-                if deadline is not None and monotonic() >= deadline:
+                if deadline is not None and perf_counter() >= deadline:
                     break
                 if not pending:
                     break
@@ -398,7 +398,7 @@ class PerformanceCoordinator:
                 )
                 done, pending = await asyncio.wait(
                     pending,
-                    timeout=max(0, stop_at - monotonic())
+                    timeout=max(0, stop_at - perf_counter())
                     if stop_at is not None
                     else None,
                     return_when=asyncio.FIRST_COMPLETED,
@@ -420,7 +420,7 @@ class PerformanceCoordinator:
             await asyncio.gather(*pending, return_exceptions=True)
             await _disk_call(self.store.set_status, "interrupted")
             raise
-        elapsed = monotonic() - started
+        elapsed = perf_counter() - started
         expired = expired or bool(errors.get("PREPARED_CONTEXT_EXPIRED"))
         summary = PerformanceSummary(
             run_id,
