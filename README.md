@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」已接通单条 cURL 导入、编辑、试发和保存为本机任务。页面批量数据映射、多步骤编排、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」支持单条 cURL 导入、编辑、试发，以及从 CSV、JSON 或 JSONL 数据为单步骤 JSON 正文显式绑定字段并保存批量任务。效果任务可按 JSON 响应字段识别业务失败。页面多步骤编排、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
 
 ## 文档入口
 
@@ -84,6 +84,6 @@ python -m aiperf serve --workspace "D:\AI-PERF\runtime"
 
 `--workspace` 使用绝对路径，可以复用已有的 CLI 工作区。将任务配置放入 `<workspace>/jobs/`，数据和附件保持相对于配置文件的路径。配置中的 `target.authorization_acknowledged` 必须为 `true`。在 `http://127.0.0.1:8000/` 选择配置，核对目标和执行参数，勾选授权后启动。端口占用时可添加 `--port 8765`。详见[任务配置示例](examples/local-execution/README.md)。
 
-也可在「请求调试」粘贴浏览器的 **Copy as cURL (bash)** 或新建请求，编辑参数并确认目标后试发。保存为效果或性能任务后，点击「前往本机测试」即可选中新配置。当前页面生成一条使用固定请求参数的示例用例。需要批量数据或多步骤时，可按示例准备任务 JSON。
+也可在「请求调试」粘贴浏览器的 **Copy as cURL (bash)** 或新建请求，编辑参数并确认目标后用当前草稿试发。单步骤 JSON 请求可在「批量用例」选择 UTF-8 CSV、JSON 对象数组或 JSONL 文件（最多 2 MiB、5,000 条），添加来源和目标路径并预览后保存。未选择数据文件时，保存会创建一条使用固定草稿的用例。效果任务可检查例如 `/data/status` 是否等于 `succeeded`。性能任务循环使用同一数据集，按请求数或时长停止。保存后点击「前往本机测试」选中新配置。多步骤任务可按示例准备任务 JSON。
 
 内网运行需要 Windows 上的 Python 或 Conda、浏览器，以及配套的本地 wheel。FastAPI 同时提供页面和 API，SQLite 随 Python 使用，无需另外部署服务。安装命令和使用限制见[Windows 本机交付说明](docs/development/web-history-delivery.md)。

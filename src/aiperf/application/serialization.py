@@ -1,7 +1,7 @@
 """Safe local snapshots and strict, versioned workflow configuration decoding."""
 
-from dataclasses import asdict
 import re
+from dataclasses import asdict
 from urllib.parse import parse_qsl, urlsplit
 
 from aiperf.datasets.models import DatasetCase
@@ -14,8 +14,13 @@ from aiperf.requests import (
     RequestStep,
 )
 from aiperf.security.redaction import redact_fields
-from aiperf.workflows import ResponseExtraction, StepBinding, StepPolicy, WorkflowSpec
-
+from aiperf.workflows import (
+    JsonResponseCheck,
+    ResponseExtraction,
+    StepBinding,
+    StepPolicy,
+    WorkflowSpec,
+)
 
 _COUNT_FIELDS = {
     "maxtokens",
@@ -63,6 +68,10 @@ def assert_no_literal_credentials(value: object) -> None:
 
 def workflow_document(spec: WorkflowSpec) -> dict:
     result = asdict(spec)
+    for policy in result["policies"]:
+        # Preserve the serialized form of preexisting jobs and Run snapshots.
+        if policy["response_check"] is None:
+            del policy["response_check"]
     for step in result["request"]["steps"]:
         if isinstance(step["body"]["value"], bytes):
             raise ValueError(
@@ -182,16 +191,19 @@ def decode_workflow(document: dict) -> WorkflowSpec:
         RequestSpec(tuple(steps)),
         tuple(StepBinding(**item) for item in document.get("bindings", [])),
         tuple(ResponseExtraction(**item) for item in document.get("extractions", [])),
-        tuple(
-            StepPolicy(
-                item["step_id"], tuple(item.get("allowed_statuses", range(200, 300)))
-            )
-            if set(item) <= {"step_id", "allowed_statuses"}
-            else _invalid_policy()
-            for item in document.get("policies", [])
-        ),
+        tuple(decode_policy(item) for item in document.get("policies", [])),
     )
 
 
-def _invalid_policy():
-    raise ValueError("unknown step policy fields")
+def decode_policy(item: dict) -> StepPolicy:
+    only_keys(item, {"step_id", "allowed_statuses", "response_check"})
+    response_check = None
+    if "response_check" in item:
+        document = item["response_check"]
+        only_keys(document, {"pointer", "equals"})
+        response_check = JsonResponseCheck(**document)
+    return StepPolicy(
+        item["step_id"],
+        tuple(item.get("allowed_statuses", range(200, 300))),
+        response_check,
+    )

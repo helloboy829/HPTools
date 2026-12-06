@@ -135,6 +135,8 @@ def validate_job(config: dict):
             retry["retryable_conditions"] = tuple(retry["retryable_conditions"])
         settings = dict(settings, retry=RetryPolicy(**retry))
     else:
+        if any(policy.response_check is not None for policy in workflow.policies):
+            raise ValueError("performance cannot carry a business response check")
         if "effect" in config:
             raise ValueError(
                 "performance cannot carry effect/retry/recovery configuration"

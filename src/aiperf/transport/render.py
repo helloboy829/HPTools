@@ -1,14 +1,13 @@
 """Render an already-bound RequestStep, preserving ordered HTTP values."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 import json
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from aiperf.requests.models import BodyKind, MultipartPart, RequestStep
 from aiperf.transport.models import TargetPolicy, TransportError, checked_url
-
 
 _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 _SECRET = re.compile(r"\{\{secrets\.([A-Za-z_][A-Za-z0-9_]*)\}\}")
@@ -34,7 +33,9 @@ class PreparedRequest:
     parts: tuple[MultipartPart, ...] = ()
 
 
-def resolve_text(value: str, secrets: Mapping[str, str]) -> str:
+def resolve_text(
+    value: str, secrets: Mapping[str, str], *, allow_closing_braces: bool = False
+) -> str:
     def substitute(match: re.Match[str]) -> str:
         name = match.group(1)
         if (
@@ -46,14 +47,15 @@ def resolve_text(value: str, secrets: Mapping[str, str]) -> str:
         return secrets[name]
 
     result = _SECRET.sub(substitute, value)
-    if "{{" in result or "}}" in result:
+    if "{{" in result or (not allow_closing_braces and "}}" in result):
         raise TransportError("REQUEST_BUILD_ERROR", "unresolved_template")
     return result
 
 
 def _resolve_json(value: object, secrets: Mapping[str, str]) -> object:
     if isinstance(value, str):
-        return resolve_text(value, secrets)
+        # Strings that contain encoded nested JSON can legitimately end in }}.
+        return resolve_text(value, secrets, allow_closing_braces=True)
     if isinstance(value, dict):
         if any(not isinstance(key, str) or "{{" in key or "}}" in key for key in value):
             raise TransportError("REQUEST_BUILD_ERROR", "invalid_json_keys")

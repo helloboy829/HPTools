@@ -6,7 +6,8 @@ Windows 首先覆盖效果采集和性能测试的执行。FastAPI 以单进程�
 
 ```text
 Vue → FastAPI 本机执行与报告 API
-      ├─ cURL 草稿 → 单次 HTTP 试发 / 保存本机任务
+      ├─ cURL 草稿 → 单次 HTTP 试发
+      ├─ 草稿 + 可选批量数据 → 绑定校验与预览 → jobs/ JSON + JSONL
       ├─ jobs/ JSON → 共享任务入口 → 效果/性能协调器 → 授权的目标 API
       └─ Run 历史   → 只读 SQLite  → 既有汇总逻辑
 CLI ───────────────→ 共享任务入口
@@ -31,10 +32,12 @@ CLI ───────────────→ 共享任务入口
 
 1. 在「请求调试」粘贴单条 **Copy as cURL (bash)**，或点击「新建空白请求」。检查方法、URL、查询参数、请求头和正文。重复的查询参数和请求头按编辑顺序保留，URL 查询参数填入独立的参数区。
 2. 检查目标并勾选授权，按需填入临时凭据，点击「发送一次」。页面显示 HTTP 状态、耗时和去除已知凭据后的有界文本预览。临时凭据在发起试发时清空。
-3. 选择「效果采集」或「性能测试」，点击「保存任务」。效果模板使用单用例，性能模板使用该用例循环执行，支持并发和按请求数或时长停止。两类配置都复用这份固定请求草稿。
-4. 点击「前往本机测试」选中新配置，再次核对目标及参数后启动。有凭据引用的配置，运行前须在启动服务的环境设置页面列出的 `AIPERF_SECRET_<NAME>`。每次保存生成新的 Run ID。
+3. 需要批量执行时，在 JSON 草稿的「批量用例」中选择 UTF-8 CSV（首行为表头）、JSON 对象数组或每行一个对象的 JSONL。最多 2 MiB、5,000 条和 32 条映射。CSV 列值按文本读取，JSON 和 JSONL 保留原有类型。
+4. 用 JSON Pointer 添加来源和目标，例如把 `/anchor_date` 绑定到 `/inputs/anchor_date`。同一来源可绑定多个目标。目标须已存在、类型兼容且互不重叠。点击「预览批量请求」校验全部用例，查看前 3 条绑定后的正文。单次试发始终使用原草稿，预览和保存均不会发送请求。
+5. 选择「效果采集」或「性能测试」，点击「保存任务」。未选择数据文件时生成一条固定用例。效果任务可勾选「检查 JSON 响应中的业务状态」，例如要求 `/data/status` 等于 `succeeded`。字段缺失或不匹配时记录 `VALIDATION_FAILURE` 并保留采集响应。性能任务循环使用用例，支持并发和按请求数或时长停止。
+6. 点击「前往本机测试」选中新配置，再次核对目标及参数后启动。有凭据引用的配置，运行前须在启动服务的环境设置页面列出的 `AIPERF_SECRET_<NAME>`。每次保存生成新的 Run ID。
 
-`src/aiperf/web/request_lab.py` 复用 cURL 解析、HTTP 传输和任务验证。`src/aiperf/web/app.py` 注册三个同源 JSON 接口。`frontend/src/RequestLab.vue` 与 `RequestPairs.vue` 提供草稿和参数编辑，`App.vue` 与 `LocalExecution.vue` 负责页面切换与新配置选择。草稿中的文件路径只作提示，绑定附件需使用受管理的任务配置。Windows cmd/PowerShell cURL 方言、页面数据集映射和多步骤编排尚待开发。
+`src/aiperf/web/request_lab.py` 复用 cURL 解析、HTTP 传输和任务验证，`request_batch.py` 复用数据集读取与工作流绑定。`src/aiperf/web/app.py` 注册同源 JSON 接口。`frontend/src/RequestLab.vue` 与 `RequestPairs.vue` 提供草稿和参数编辑，`App.vue` 与 `LocalExecution.vue` 负责页面切换与新配置选择。绑定附件和多步骤编排仍使用任务配置。Windows cmd/PowerShell cURL 方言待支持。
 
 ## 效果采集明细与导出
 
@@ -84,5 +87,6 @@ ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_jo
 - 使用 `--no-index --no-cache-dir` 从本地 wheel 目录安装到仓库外的空环境。经安装后的 CLI 启动服务，在含中文和空格的工作区读取页面资源、运行两类任务、读取报告，并验证效果明细和三种导出。
 - 独立应用内浏览器以本机合成数据验证效果采集、按次数完成性能测试、按时长开始并手动停止，以及相应的报告。用同一预览验证展开效果用例和下载 Excel、JSON、ZIP。
 - 请求调试阶段在 Windows 验证从 cURL 导入和编辑到本机 HTTP 试发，再分别保存并执行效果和性能任务。浏览器验证效果 Run 的采集明细入口，并得到 3 个成功的性能事务。 HTTP、事务和性能采样窗口改用高精度单调时钟，本机复测得到非零 P95。`tests/unit/test_web_request_lab.py` 覆盖同源与授权校验、凭据遮盖、禁止自动重定向、互斥执行以及两种任务的保存和运行。
-- 当前版通过 246 项单元及本机集成测试和 Vue 生产构建。新 wheel 在仓库外的干净环境中通过本地依赖离线安装，验证请求调试、效果/性能执行和三种效果导出。
-- 当前通过 CLI 创建失败子 Run。页面批量数据导入与字段绑定、SSE 指标和 Linux Worker 待开发。请求调试阶段未做 Linux 和真实内网目标验收。
+- 单用例请求调试版通过 246 项单元及本机集成测试。该版本的 wheel 在仓库外的干净环境中通过本地依赖离线安装，验证请求调试、效果/性能执行和三种效果导出。
+- 批量绑定版通过 251 项单元及本机集成测试和 Vue 生产构建。集成测试覆盖批量映射、保存、效果运行、失败响应导出与性能数据循环。Edge 使用本机模拟接口验证从 cURL 导入、HTTP 200 试发、保存效果任务到报告显示 `VALIDATION_FAILURE` 和原响应。
+- 当前通过 CLI 创建失败子 Run。页面多步骤编排、SSE 指标、跨机任务/结果 ZIP 和 Linux Worker 待开发。批量绑定版的 Windows wheel 已在仓库外的干净 Python 环境中离线安装。由安装后的 CLI 启动服务，通过 API 验证 JSONL 预览、保存和执行，报告显示一条成功、一条 HTTP 200 业务失败。真实内网目标待验收。

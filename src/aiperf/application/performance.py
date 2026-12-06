@@ -98,6 +98,8 @@ class PerformanceCoordinator:
         if not isinstance(config, PerformanceConfig):
             raise TypeError("config must be a validated PerformanceConfig")
         self.spec = deepcopy(spec)
+        if any(policy.response_check is not None for policy in self.spec.policies):
+            raise ValueError("performance cannot carry a business response check")
         self.transport = transport
         self.store = store
         self.config = config
@@ -123,6 +125,7 @@ class PerformanceCoordinator:
         cases = deepcopy(cases)
         # Save hashes only: no business dataset or response bodies in this journal.
         import hashlib
+
         from aiperf.persistence.run_store import canonical
 
         snapshot = {

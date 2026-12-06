@@ -32,6 +32,7 @@ from aiperf.transport.models import checked_url
 from aiperf.transport.render import prepare_request
 
 from .execution import LocalJobError
+from .request_batch import BatchInput, prepare_batch
 
 MAX_INPUT = 256 * 1024
 PREVIEW_LIMIT = 64 * 1024
@@ -85,11 +86,14 @@ class Draft(StrictModel):
     body: Body
 
 
-class AuthorizedDraft(StrictModel):
+class DraftInput(StrictModel):
     draft: Draft
+    timeout_seconds: Timeout = 30
+
+
+class AuthorizedDraft(DraftInput):
     origin: Annotated[str, Field(min_length=1, max_length=8192)]
     authorized: bool
-    timeout_seconds: Timeout = 30
 
 
 class TrialInput(AuthorizedDraft):
@@ -99,14 +103,28 @@ class TrialInput(AuthorizedDraft):
     ] = Field(default_factory=dict)
 
 
+class BatchPreviewInput(DraftInput):
+    batch: BatchInput
+
+
+class ResponseCheckInput(StrictModel):
+    pointer: Annotated[str, Field(min_length=1, max_length=512, pattern=r"^/")]
+    equals: Annotated[str, Field(min_length=1, max_length=128)]
+
+
 class JobInput(AuthorizedDraft):
     test_kind: Literal["effect", "performance"]
     concurrency: Annotated[int, Field(ge=1, le=100)] = 1
     request_count: Annotated[int, Field(ge=1, le=100000)] | None = None
     duration_seconds: Annotated[int, Field(ge=1, le=86400)] | None = None
 
+    batch: BatchInput | None = None
+    response_check: ResponseCheckInput | None = None
 
-async def read_payload(request: Request, model: type[Model]) -> Model:
+
+async def read_payload(
+    request: Request, model: type[Model], *, max_input: int = MAX_INPUT
+) -> Model:
     if (
         request.headers.get("content-type", "").partition(";")[0].strip().lower()
         != "application/json"
@@ -115,10 +133,8 @@ async def read_payload(request: Request, model: type[Model]) -> Model:
     data = bytearray()
     try:
         async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_INPUT:
-                raise LocalJobError(
-                    413, "DRAFT_TOO_LARGE", "请求草稿超出 256 KiB 上限。"
-                )
+            if len(data) + len(chunk) > max_input:
+                raise LocalJobError(413, "DRAFT_TOO_LARGE", "提交的数据超出请求上限。")
             data.extend(chunk)
         return model.model_validate_json(data)
     except (ValidationError, ClientDisconnect, RecursionError):
@@ -183,8 +199,8 @@ def credential_names(draft: Draft) -> set[str]:
     return set(visit(draft.model_dump(exclude={"url", "method"})))
 
 
-def checked_draft(payload: AuthorizedDraft):
-    if not payload.authorized:
+def checked_draft(payload: DraftInput):
+    if isinstance(payload, AuthorizedDraft) and not payload.authorized:
         raise LocalJobError(422, "AUTHORIZATION_REQUIRED", "请先确认有权请求该目标。")
     if any(part.is_file for part in payload.draft.body.parts):
         raise LocalJobError(
@@ -193,7 +209,7 @@ def checked_draft(payload: AuthorizedDraft):
     try:
         draft = payload.draft.model_dump()
         actual_origin = url_origin(draft["url"])
-        if actual_origin != payload.origin:
+        if isinstance(payload, AuthorizedDraft) and actual_origin != payload.origin:
             raise LocalJobError(409, "TARGET_CHANGED", "目标地址已变化，请重新确认。")
         if "?" in draft["url"]:
             raise ValueError("url query fields must be entered separately")
@@ -220,7 +236,9 @@ def checked_draft(payload: AuthorizedDraft):
         workflow = decode_workflow({"request": {"steps": [draft]}})
         document = workflow_document(workflow)
         # Validate that the draft is JSON-encodable before any network or disk I/O.
-        json.dumps(document, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        serialized = json.dumps(document, ensure_ascii=False, allow_nan=False, indent=2)
+        if len(serialized.encode("utf-8")) > MAX_INPUT:
+            raise LocalJobError(413, "DRAFT_TOO_LARGE", "请求草稿超出 256 KiB 上限。")
         names = credential_names(payload.draft)
         if len(names) > 32:
             raise ValueError("too many credentials")
@@ -358,6 +376,13 @@ class RequestLab:
         finally:
             self.trial_active = False
 
+    async def preview_batch(self, payload: BatchPreviewInput) -> dict:
+        _, workflow, _, _ = checked_draft(payload)
+        _, _, result = await asyncio.to_thread(
+            prepare_batch, payload.batch, decode_workflow(workflow), preview=True
+        )
+        return result
+
     async def save(self, payload: JobInput) -> dict:
         _, workflow, policy, names = checked_draft(payload)
         count, duration = payload.request_count, payload.duration_seconds
@@ -371,8 +396,25 @@ class RequestLab:
             raise LocalJobError(
                 422,
                 "INVALID_JOB_SETTINGS",
-                "性能任务须选择请求数或持续时间。效果模板按单用例保存。",
+                "请检查测试模式与停止条件。",
             )
+        rows = ['{"case_id":"case-001","values":{}}']
+        if payload.batch is not None:
+            bindings, rows, _ = await asyncio.to_thread(
+                prepare_batch, payload.batch, decode_workflow(workflow), preview=False
+            )
+            workflow["bindings"] = [asdict(binding) for binding in bindings]
+        if payload.response_check is not None:
+            if payload.test_kind != "effect":
+                raise LocalJobError(
+                    422, "INVALID_JOB_SETTINGS", "业务状态规则适用于效果任务。"
+                )
+            workflow["policies"] = [
+                {
+                    "step_id": "request-1",
+                    "response_check": payload.response_check.model_dump(),
+                }
+            ]
         run_id = f"request-{payload.test_kind}-{uuid4().hex}"
         filename = f"{run_id}.json"
         dataset = f"{run_id}.cases.jsonl"
@@ -381,7 +423,7 @@ class RequestLab:
             "format": "aiperf-local/1",
             "test_kind": payload.test_kind,
             "run_id": run_id,
-            "dataset": {"path": dataset, "format": "jsonl", "max_cases": 1},
+            "dataset": {"path": dataset, "format": "jsonl", "max_cases": len(rows)},
             "workflow": workflow,
             "target": {
                 "allowed_origins": list(policy.allowed_origins),
@@ -391,11 +433,16 @@ class RequestLab:
             "credential_env": environment,
         }
         if payload.test_kind == "effect":
+            if payload.response_check is not None:
+                # The rule needs complete JSON, independently of the trial preview.
+                job["limits"]["max_response_cache_bytes"] = RESPONSE_LIMIT
             job["effect"] = {
                 "retry": {},
                 "transaction_timeout_seconds": payload.timeout_seconds,
                 "capture_limit_bytes": RESPONSE_LIMIT,
-                "max_capture_bytes": 2 * RESPONSE_LIMIT,
+                "max_capture_bytes": min(
+                    256 * 1024 * 1024, 2 * RESPONSE_LIMIT * len(rows)
+                ),
             }
         else:
             job["performance"] = {
@@ -405,16 +452,26 @@ class RequestLab:
                 "request_count": count,
                 "duration_seconds": duration,
             }
-        validate_job(job)
         try:
-            await asyncio.to_thread(self._publish, filename, dataset, job)
+            validate_job(job)
+        except (ValueError, TypeError):
+            raise LocalJobError(
+                422, "INVALID_JOB_SETTINGS", "请检查任务参数和业务状态规则。"
+            ) from None
+        try:
+            await asyncio.to_thread(self._publish, filename, dataset, job, rows)
         except (OSError, RuntimeError):
             raise LocalJobError(
                 503, "JOB_SAVE_FAILED", "无法写入工作区任务目录，请检查目录和权限。"
             ) from None
-        return {"file": filename, "run_id": run_id, "credential_env": environment}
+        return {
+            "file": filename,
+            "run_id": run_id,
+            "credential_env": environment,
+            "case_count": len(rows),
+        }
 
-    def _publish(self, filename: str, dataset: str, job: dict) -> None:
+    def _publish(self, filename: str, dataset: str, job: dict, rows: list[str]) -> None:
         self.jobs.mkdir(exist_ok=True)
         if self.jobs.is_symlink() or self.jobs.resolve() != self.jobs:
             raise OSError("invalid job directory")
@@ -423,9 +480,7 @@ class RequestLab:
             (stage / filename).write_text(
                 json.dumps(job, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
             )
-            (stage / dataset).write_text(
-                '{"case_id":"case-001","values":{}}\n', encoding="utf-8"
-            )
+            (stage / dataset).write_text("\n".join(rows) + "\n", encoding="utf-8")
             final_dataset = self.jobs / dataset
             os.replace(stage / dataset, final_dataset)
             try:

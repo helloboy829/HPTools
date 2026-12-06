@@ -150,3 +150,14 @@ progress { display: block; width: 100%; margin: 14px 0 0; height: 10px; accent-c
 .lab-error { padding: 8px 12px; margin: 10px 0 0; border: 1px solid #e8b9bd; border-radius: 7px; background: #fff5f5; }
 @media (max-width: 800px) { .lab-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 525px) { .topbar-inner { gap: 6px; padding-inline: 12px; } .topnav button { padding-inline: 6px; } }
+
+.lab-batch { border-top: 1px solid var(--border); }
+.lab-batch h3 { font-size: 1rem; }
+.lab-mapping { align-items: end; }
+.lab-filename { min-width: 0; overflow-wrap: anywhere; }
+.lab-result summary { cursor: pointer; }
+.lab-result details > :not(summary) { margin-top: 6px; }
+@media (max-width: 480px) {
+  .lab-mapping { grid-template-columns: minmax(0, 1fr); }
+  .lab-mapping .button { justify-self: start; }
+}

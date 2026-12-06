@@ -30,7 +30,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的跨平台测试工具。效果模式从 cURL 草稿和批量数据采集逐条业务输入输出，导出供外网评估；性能模式复用同一数据集，支持按请求数或持续时间执行。用户通过 Windows 浏览器管理任务，也可经堡垒机人工传包到 Linux Docker Worker 独立执行，再回传结果。
 
-当前已有本地 Python CLI：多步骤绑定/提取与真实 HTTP、效果采集/重试/续跑、性能 count/duration 与两种测量范围。效果采集 ZIP 1.3、独立校验、只读汇总/性能百分位和 Run 采集字节配额也已实现，见[采集与报告交付](development/capture-report-delivery.md)。Windows 本机页面已支持单条 cURL 导入、编辑、授权试发和保存为单用例任务，也支持执行已有配置、查看报告和导出效果明细。页面数据映射、多步骤编排、可执行任务/结果 ZIP 和 Worker 待开发。使用方式见[Windows 本机交付](development/web-history-delivery.md)，批量和多步骤 CLI 配置见[本地示例](../examples/local-execution/README.md)。
+当前已有本地 Python CLI：多步骤绑定/提取与真实 HTTP、效果采集/重试/续跑、性能 count/duration 与两种测量范围。效果采集 ZIP 1.3、独立校验、只读汇总/性能百分位和 Run 采集字节配额也已实现，见[采集与报告交付](development/capture-report-delivery.md)。Windows 本机页面已支持 cURL 导入、编辑、授权试发、单步骤 JSON 正文的批量数据映射与预览，以及保存、执行本机效果和性能任务。效果任务可配置 JSON 业务状态检查，可查看报告并导出采集明细。页面多步骤编排、可执行任务/结果 ZIP 和 Worker 待开发。使用方式见[Windows 本机交付](development/web-history-delivery.md)，批量和多步骤 CLI 配置见[本地示例](../examples/local-execution/README.md)。
 
 效果关注结果，支持可配置重试、断点和失败续跑；性能只记录真实请求情况，禁止自动重试及答案质量检查。多步性能默认完整链路，也可由用户配置仅业务调用。本地执行使用独立版本配置，不宣称兼容既有 ZIP 协议草案；跨端协议缺口仍见第 15 项。
 

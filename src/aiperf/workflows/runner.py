@@ -20,7 +20,6 @@ from aiperf.workflows.models import (
     safe_error_code,
 )
 
-
 SendStep = Callable[[RequestStep], Awaitable[StepResponse]]
 
 
@@ -102,7 +101,7 @@ class WorkflowRunner:
                 "initial context must only reference prepared earlier steps"
             )
         failure = None
-        policies = {p.step_id: p.allowed_statuses for p in self.spec.policies}
+        policies = {p.step_id: p for p in self.spec.policies}
         for step in self.spec.request.steps[start_index:stop_index]:
             if failure is not None:
                 results.append(
@@ -127,10 +126,24 @@ class WorkflowRunner:
                         )
                     if not response.protocol_complete:
                         raise WorkflowError("PROTOCOL_ERROR", "response_incomplete")
-                    if response.http_status not in policies.get(
-                        step.step_id, range(200, 300)
-                    ):
+                    policy = policies.get(step.step_id)
+                    allowed = policy.allowed_statuses if policy else range(200, 300)
+                    if response.http_status not in allowed:
                         raise WorkflowError("HTTP_STATUS_FAILURE", "status_not_allowed")
+                    if policy is not None and policy.response_check is not None:
+                        check = policy.response_check
+                        try:
+                            value = (
+                                select(response.body_json, check.pointer)
+                                if response.json_available
+                                else None
+                            )
+                        except WorkflowError:
+                            value = None
+                        if not isinstance(value, str) or value != check.equals:
+                            raise WorkflowError(
+                                "VALIDATION_FAILURE", "business_status_mismatch"
+                            )
                     values = {}
                     for rule in self.spec.extractions:
                         if rule.step_id == step.step_id:

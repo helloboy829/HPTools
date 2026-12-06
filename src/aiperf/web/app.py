@@ -25,7 +25,9 @@ from .effect_details import case_detail, case_page
 from .effect_exports import export_effect
 from .execution import CONFIG_ERRORS, LocalJobError, LocalRuns
 from .history import History
+from .request_batch import MAX_BATCH_INPUT
 from .request_lab import (
+    BatchPreviewInput,
     CurlInput,
     JobInput,
     RequestLab,
@@ -241,12 +243,22 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
         return await request_lab.trial(await read_payload(request, TrialInput))
 
     @app.post(
+        "/api/v1/requests/preview-batch", dependencies=[Depends(require_same_origin)]
+    )
+    async def preview_request_batch(request: Request):
+        payload = await read_payload(
+            request, BatchPreviewInput, max_input=MAX_BATCH_INPUT
+        )
+        return await request_lab.preview_batch(payload)
+
+    @app.post(
         "/api/v1/local-jobs/from-request",
         status_code=201,
         dependencies=[Depends(require_same_origin)],
     )
     async def save_request_job(request: Request):
-        return await request_lab.save(await read_payload(request, JobInput))
+        payload = await read_payload(request, JobInput, max_input=MAX_BATCH_INPUT)
+        return await request_lab.save(payload)
 
     @app.get("/api/v1/runs")
     def runs(

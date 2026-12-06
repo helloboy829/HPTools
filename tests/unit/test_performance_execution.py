@@ -1,10 +1,11 @@
+import unittest
 from dataclasses import replace
 from time import perf_counter
-import unittest
 from unittest.mock import patch
 
 from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
 from aiperf.persistence.run_store import RunStore, RunStoreError
+from aiperf.workflows import JsonResponseCheck, StepPolicy
 from tests.unit import test_effect_execution as fixtures
 
 
@@ -46,6 +47,19 @@ class PerformanceExecutionTests(unittest.IsolatedAsyncioTestCase):
                 await PerformanceCoordinator(
                     self.spec, self.transport(), store, config
                 ).run("perf", self.cases())
+
+    async def test_coordinator_rejects_effect_business_rules_before_sending(self):
+        spec = replace(
+            self.spec,
+            policies=(
+                StepPolicy("call", response_check=JsonResponseCheck("/status", "ok")),
+            ),
+        )
+        with RunStore(self.root / "perf") as store:
+            config = PerformanceConfig(1, 2, 2, request_count=1)
+            with self.assertRaisesRegex(ValueError, "business response check"):
+                PerformanceCoordinator(spec, self.transport(), store, config)
+            self.assertEqual(self.calls, [])
 
     async def test_duration_drains_and_cancels_inflight_without_retry(self):
         self.block = True

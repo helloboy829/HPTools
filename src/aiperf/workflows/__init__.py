@@ -1,6 +1,7 @@
 """Typed per-transaction workflows, independent of transport and persistence."""
 
 from aiperf.workflows.models import (
+    JsonResponseCheck,
     ResponseExtraction,
     StepBinding,
     StepPolicy,
@@ -14,6 +15,7 @@ from aiperf.workflows.models import (
 from aiperf.workflows.runner import WorkflowRunner
 
 __all__ = [
+    "JsonResponseCheck",
     "ResponseExtraction",
     "StepBinding",
     "StepPolicy",
@@ -22,6 +24,6 @@ __all__ = [
     "TransactionIdentity",
     "WorkflowError",
     "WorkflowResult",
-    "WorkflowSpec",
     "WorkflowRunner",
+    "WorkflowSpec",
 ]

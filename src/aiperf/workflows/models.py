@@ -1,8 +1,8 @@
 """Validated, transport-independent workflow definitions and execution facts."""
 
+import re
 from dataclasses import dataclass, field
 from math import isfinite
-import re
 
 from aiperf.datasets.models import parse_json_pointer
 from aiperf.errors import AIperfError
@@ -44,6 +44,7 @@ _SAFE_CODES = frozenset(
         "WORKFLOW_TIMEOUT",
         "WORKFLOW_INTERNAL_ERROR",
         "HTTP_STATUS_FAILURE",
+        "VALIDATION_FAILURE",
         "PROTOCOL_ERROR",
         "RUN_STORE_ERROR",
         "ENGINE_INTERNAL_ERROR",
@@ -150,9 +151,24 @@ class ResponseExtraction:
 
 
 @dataclass(frozen=True, slots=True)
+class JsonResponseCheck:
+    pointer: str
+    equals: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not parse_json_pointer(self.pointer) or len(self.pointer) > 512:
+            raise ValueError("response check requires a non-root JSON pointer")
+        if not isinstance(self.equals, str) or not 1 <= len(self.equals) <= 128:
+            raise ValueError("response check requires a short string")
+        self.pointer.encode("utf-8")
+        self.equals.encode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
 class StepPolicy:
     step_id: str
     allowed_statuses: tuple[int, ...] = tuple(range(200, 300))
+    response_check: JsonResponseCheck | None = None
 
     def __post_init__(self) -> None:
         identifier(self.step_id)
@@ -169,6 +185,10 @@ class StepPolicy:
             )
         if len(set(self.allowed_statuses)) != len(self.allowed_statuses):
             raise ValueError("duplicate HTTP statuses")
+        if self.response_check is not None and not isinstance(
+            self.response_check, JsonResponseCheck
+        ):
+            raise TypeError("invalid JSON response check")
 
 
 @dataclass(frozen=True, slots=True)

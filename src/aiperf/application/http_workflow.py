@@ -6,8 +6,8 @@ from dataclasses import asdict
 from aiperf.application.serialization import sanitized_request
 from aiperf.errors import AIperfError
 from aiperf.persistence import ResponseCapture
-from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.budget import CaptureBudget
+from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore, canonical
 from aiperf.requests import RequestStep
 from aiperf.transport import AiohttpTransport
@@ -93,14 +93,12 @@ class HttpWorkflowAttempt:
                 e.step_id == step.step_id and e.source == "json"
                 for e in self.spec.extractions
             )
-            allowed = next(
-                (
-                    policy.allowed_statuses
-                    for policy in self.spec.policies
-                    if policy.step_id == step.step_id
-                ),
-                range(200, 300),
+            policy = next(
+                (p for p in self.spec.policies if p.step_id == step.step_id), None
             )
+            if policy is not None and policy.response_check is not None:
+                needs_json = True
+            allowed = policy.allowed_statuses if policy else range(200, 300)
             # Error pages often are not JSON. Preserve the HTTP failure instead
             # of replacing it with an extraction error before status evaluation.
             needs_json = needs_json and facts.http_status in allowed

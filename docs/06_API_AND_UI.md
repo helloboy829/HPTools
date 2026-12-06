@@ -4,7 +4,7 @@
 
 本文件规定 Windows 管理端的 API/UI 职责和建议接口。该接口基线是为补齐现有规格提出的建议，正式实施前需要和前端、运维及单用户/多用户边界一起评审。Linux 不提供管理 Web API。
 
-2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。当前页面提供「本机测试」和「请求调试」两个入口。可选择已准备的配置，或从单条请求生成单用例配置。已实现接口见下文。
+2026-12-05 增补：页面必须服务离线的 cURL 批量效果采集、输入输出下载与相同数据集按量/时长性能测试，参见 [12 工作流](12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)。采用离线 Vue 静态资源，浏览器不依赖公网/CDN，内网不运行 npm。当前页面提供「本机测试」和「请求调试」两个入口。可选择已准备的配置，或基于请求草稿生成单用例或批量任务配置。已实现接口见下文。
 
 ## 2. API 约定
 
@@ -43,8 +43,9 @@ Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服�
 |---|---|---|
 | `GET /api/v1/health` | 本机服务健康状态 | 仅返回状态 |
 | `POST /api/v1/requests/parse-curl` | 将单条 POSIX / 浏览器 bash cURL 解析为请求草稿 | 同源 JSON。输入 `command`，返回 `draft`、`body_source`、凭据引用及附件/重定向提示。解析过程不联网 |
-| `POST /api/v1/requests/send-once` | 发送一次请求并返回状态、耗时和有界文本预览 | 同源 JSON。校验 `draft`、`origin`、`authorized: true`，可提交 `timeout_seconds` 和临时 `credentials`。与本机测试互斥 |
-| `POST /api/v1/local-jobs/from-request` | 保存请求为本机效果或性能任务 | 同源 JSON。校验草稿和授权，性能设置 `concurrency`，`request_count` 和 `duration_seconds` 二选一。返回 `201` 和配置名、Run ID、凭据环境变量名 |
+| `POST /api/v1/requests/send-once` | 发送一次草稿请求并返回状态、耗时和有界文本预览 | 同源 JSON。校验 `draft`、`origin`、`authorized: true`，可提交 `timeout_seconds` 和临时 `credentials`。与本机测试互斥 |
+| `POST /api/v1/requests/preview-batch` | 校验批量数据并预览绑定后的请求正文 | 同源 JSON。输入 `draft`、`batch`，返回 `case_count`、来源字段 `fields` 和最多 3 条 `samples`。无映射时仅返回用例数和字段提示。预览不发送目标请求 |
+| `POST /api/v1/local-jobs/from-request` | 保存请求为本机效果或性能任务 | 同源 JSON。校验草稿和授权，可携带 `batch`。仅效果任务可加 `response_check`。性能设置 `concurrency`，以及 `request_count` 和 `duration_seconds` 二选一。返回 `201`、配置名、Run ID、用例数和凭据环境变量名 |
 | `GET /api/v1/local-jobs` | 列出 `jobs/` 下的 JSON 文件名 | 仅列出顶层常规文件 |
 | `GET /api/v1/local-jobs/preview?file=…` | 查看 Run ID、测试模式、授权目标、执行参数、配置 SHA-256 和可用操作 | 验证配置、目标授权及并发上限，不发送目标请求 |
 | `POST /api/v1/local-runs` | 启动测试或请求续跑效果采集 | 同源、`authorized: true`、预览的文件名、SHA-256 与 `action`，共享执行层校验 Run 锁及快照 |
@@ -58,7 +59,11 @@ Windows 本机版实现以下接口。工作区与 CLI 共用，单个 Web 服�
 
 三个效果接口只适用于已写入终态的本机效果 Run，包含失败和中断的 Run。明细接口区分未记录、采集不完整、校验失败和显示截断。
 
-请求调试接口的 JSON 请求体上限为 256 KiB。试发最多读取 4 MiB 响应，UTF-8 预览上限为 64 KiB，关闭重试和重定向。保存生成一个 `aiperf-local/1` 配置和单用例 JSONL，配置只存凭据引用和环境变量名。页面上的文件参数只作路径提示。批量导入和多步骤编排仍使用独立的功能设计。
+请求调试草稿上限为 256 KiB。批量预览与保存的 JSON 请求体上限为 13 MiB，预留数据文件转义空间。试发最多读取 4 MiB 响应，UTF-8 预览上限为 64 KiB，关闭重试和重定向。
+
+`batch` 包含 `format`（`csv`、`json` 或 `jsonl`）、UTF-8 文本 `text` 和 `mappings`。数据上限为 2 MiB、5,000 条。最多指定 32 条 `{ "source": "/字段", "target": "/inputs/字段" }` 映射，来源以用例数据对象为根，目标以草稿 JSON 正文为根。服务端校验全部用例，批量保存至少需要一条映射。每条预览正文限 16 KiB，超限时 `body_source` 为 `null`。
+
+保存生成一个 `aiperf-local/1` 配置和用例 JSONL，写入前重新校验，且不发送目标请求。配置只存凭据引用和环境变量名。`response_check` 可指定 `{ "pointer": "/data/status", "equals": "succeeded" }`。成功 HTTP 响应中的 JSON 字段缺失或与期望字符串不一致时，记录 `VALIDATION_FAILURE` 并保留采集响应。非成功 HTTP 状态及无效 JSON 分别归类。性能任务按协议统计，不应用效果业务规则。页面批量映射当前仅覆盖单步骤 JSON 正文，附件绑定和多步骤仍使用任务配置。
 
 下表保留长期接口建议。当前实现以本节上表为准。更多运行细节见[Windows 本机交付说明](development/web-history-delivery.md)。
 
