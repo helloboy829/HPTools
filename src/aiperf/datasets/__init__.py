@@ -1,4 +1,6 @@
-﻿"""Dataset import models and readers."""
+"""Dataset import models, readers, and workspace catalog."""
+
+from aiperf.datasets.catalog import DatasetCatalog, DatasetRecord, DatasetRevision
 
 from aiperf.datasets.models import (
     DatasetCase,
@@ -19,6 +21,9 @@ from aiperf.datasets.reader import (
 
 __all__ = [
     "DatasetCase",
+    "DatasetCatalog",
+    "DatasetRecord",
+    "DatasetRevision",
     "DatasetFieldMapping",
     "DatasetFieldObservation",
     "DatasetFormat",

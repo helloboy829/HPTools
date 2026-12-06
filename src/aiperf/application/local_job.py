@@ -6,13 +6,14 @@ import json
 import os
 from dataclasses import replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from tempfile import TemporaryDirectory
 
 from aiperf.application.effect import EffectCoordinator
 from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
 from aiperf.application.policies import RetryPolicy
 from aiperf.application.serialization import decode_workflow, only_keys
 from aiperf.assets import AssetStore
-from aiperf.datasets import DatasetFormat, iter_dataset_cases
+from aiperf.datasets import DatasetCatalog, DatasetFormat, iter_dataset_cases
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
 from aiperf.transport import AiohttpTransport, TargetPolicy, TransportLimits
@@ -86,11 +87,19 @@ def validate_job(config: dict):
         raise ValueError("unsupported local execution format or mode")
     identifier(config["run_id"])
     workflow = decode_workflow(config["workflow"])
-    only_keys(config["dataset"], {"path", "format", "max_cases"})
-    maximum = config["dataset"]["max_cases"]
+    dataset = config["dataset"]
+    only_keys(dataset, {"path", "dataset_id", "format", "max_cases"})
+    maximum = dataset["max_cases"]
     if type(maximum) is not int or not 1 <= maximum <= 100000:
         raise ValueError("dataset max_cases must be in 1..100000")
-    DatasetFormat(config["dataset"]["format"])
+    if ("path" in dataset) == ("dataset_id" in dataset):
+        raise ValueError("dataset must select exactly one of path or dataset_id")
+    if "path" in dataset:
+        if "format" not in dataset:
+            raise ValueError("path datasets require an explicit format")
+        DatasetFormat(dataset["format"])
+    elif "format" in dataset:
+        DatasetFormat(dataset["format"])
     only_keys(
         config["target"],
         {"allowed_origins", "authorization_acknowledged", "base_url", "ca_file"},
@@ -155,14 +164,35 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
     target = config["target"]
     maximum = config["dataset"]["max_cases"]
     cases = []
-    for case in iter_dataset_cases(
-        relative_file(root, config["dataset"]["path"]),
-        DatasetFormat(config["dataset"]["format"]),
-        dataset_root=root,
-    ):
-        if len(cases) == maximum:
-            raise ValueError("dataset exceeds configured case limit")
-        cases.append(case)
+
+    def append_cases(source: Path, source_format: DatasetFormat, dataset_root: Path):
+        for case in iter_dataset_cases(
+            source, source_format, dataset_root=dataset_root
+        ):
+            if len(cases) == maximum:
+                raise ValueError("dataset exceeds configured case limit")
+            cases.append(case)
+
+    if "dataset_id" in config["dataset"]:
+        catalog = DatasetCatalog(workspace / "datasets")
+        record = catalog.get(config["dataset"]["dataset_id"])
+        if (
+            "format" in config["dataset"]
+            and DatasetFormat(config["dataset"]["format"]) is not record.source_format
+        ):
+            raise ValueError("dataset format does not match its catalog record")
+        source_bytes = catalog.read_source(record.dataset_id)
+        with TemporaryDirectory(prefix="aiperf-catalog-source-") as temporary:
+            dataset_root = Path(temporary).resolve()
+            source = dataset_root / ("source." + record.source_format.value)
+            source.write_bytes(source_bytes)
+            append_cases(source, record.source_format, dataset_root)
+    else:
+        append_cases(
+            relative_file(root, config["dataset"]["path"]),
+            DatasetFormat(config["dataset"]["format"]),
+            root,
+        )
     if not cases:
         raise ValueError("dataset is empty")
     store = AssetStore(workspace / "assets")

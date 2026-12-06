@@ -6,6 +6,10 @@ import unittest
 
 from aiperf.cli import execute_job, main, read_json, relative_file
 from aiperf.application.serialization import workflow_document
+from aiperf.datasets import DatasetCatalog, DatasetFormat
+from aiperf.persistence.run_store import RunStore
+from aiperf.requests import BodyKind, NameValue, RequestBody, RequestSpec, RequestStep
+from aiperf.workflows import StepBinding, WorkflowSpec
 from tests.unit import test_effect_execution as fixtures
 
 
@@ -64,6 +68,54 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "job.json"
         path.write_text(json.dumps(config), encoding="utf-8")
         return path
+
+    async def test_editable_catalog_run_keeps_its_original_snapshot(self):
+        config = self.write_config()
+        workspace = self.root / "workspace"
+        catalog = DatasetCatalog(workspace / "datasets")
+        dataset = catalog.create(
+            "shared cases",
+            DatasetFormat.JSONL,
+            b'{"case_id":"catalog-case","values":{"question":"catalog value"}}\n',
+        )
+        document = read_json(config)
+        document["dataset"] = {"dataset_id": dataset.dataset_id, "max_cases": 100}
+        document.pop("asset_inputs", None)
+        document["workflow"] = workflow_document(
+            WorkflowSpec(
+                RequestSpec(
+                    (
+                        RequestStep(
+                            "call",
+                            "business call",
+                            "POST",
+                            "/call",
+                            headers=(
+                                NameValue("Authorization", "{{secrets.API_KEY}}", True),
+                            ),
+                            body=RequestBody(BodyKind.JSON, {"question": ""}),
+                        ),
+                    )
+                ),
+                (StepBinding("call", "/values/question", "json_body", "/question"),),
+            )
+        )
+        config.write_text(json.dumps(document), encoding="utf-8")
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            result = await execute_job(config, workspace)
+        self.assertEqual(result.completed_cases, 1)
+        self.assertEqual(self.calls, [{"question": "catalog value"}])
+
+        catalog.update(
+            dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"catalog-case","values":{"question":"edited later"}}\n',
+        )
+        with RunStore.open_history(workspace / "runs" / "local") as store:
+            snapshot, _ = store.snapshot()
+
+        self.assertEqual(snapshot["cases"][0]["values"], {"question": "catalog value"})
 
     async def test_configuration_runs_upload_effect_and_resume_without_scripts(self):
         config = self.write_config()
