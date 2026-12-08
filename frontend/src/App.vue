@@ -4,6 +4,7 @@ import LocalExecution from './LocalExecution.vue'
 import EffectDetails from './EffectDetails.vue'
 import RequestLab from './RequestLab.vue'
 import DatasetManager from './DatasetManager.vue'
+import TokenizerProfiles from './TokenizerProfiles.vue'
 import WorkflowEditor from './WorkflowEditor.vue'
 
 const statuses = {
@@ -126,6 +127,7 @@ onUnmounted(() => {
         <button type="button" :aria-current="view === 'requests' ? 'page' : undefined" @click="view = 'requests'">请求调试</button>
         <button type="button" :aria-current="view === 'datasets' ? 'page' : undefined" @click="view = 'datasets'">数据集</button>
         <button type="button" :aria-current="view === 'workflow' ? 'page' : undefined" @click="view = 'workflow'">工作流</button>
+        <button type="button" :aria-current="view === 'tokenizers' ? 'page' : undefined" @click="view = 'tokenizers'">模型资源</button>
       </nav>
       <span class="workspace"><span class="dot" aria-hidden="true"></span> 本机</span>
     </div>
@@ -135,6 +137,7 @@ onUnmounted(() => {
     <RequestLab v-show="view === 'requests'" @job-selected="selectJob" />
     <DatasetManager v-if="view === 'datasets'" />
     <WorkflowEditor v-if="view === 'workflow'" @job-selected="selectJob" />
+    <TokenizerProfiles v-if="view === 'tokenizers'" />
     <div v-show="view === 'runs'">
       <div class="page-heading">
         <div>

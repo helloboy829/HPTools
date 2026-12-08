@@ -1,13 +1,13 @@
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import asdict
 import io
 import json
-from unittest.mock import patch
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import asdict
+from unittest.mock import patch
 
-from aiperf.cli import execute_job, main, read_json, relative_file
-from aiperf.assets import AssetStore
 from aiperf.application.serialization import workflow_document
+from aiperf.assets import AssetStore
+from aiperf.cli import execute_job, main, read_json, relative_file
 from aiperf.datasets import DatasetCatalog, DatasetFormat
 from aiperf.persistence.run_store import RunStore
 from aiperf.requests import BodyKind, NameValue, RequestBody, RequestSpec, RequestStep
@@ -70,6 +70,175 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "job.json"
         path.write_text(json.dumps(config), encoding="utf-8")
         return path
+
+    async def test_unused_workspace_tokenizer_asset_does_not_block_other_profile_run(
+        self,
+    ):
+        from aiperf.persistence.run_store import RunStore
+        from aiperf.tokenization.catalog import TokenizerProfileCatalog
+
+        self.stream_response = True
+        self.stream_usage = False
+        config_path = self.write_config("performance")
+        document = read_json(config_path)
+        document["streaming_profiles"] = {
+            "call": {
+                "model_id": "Qwen2.5-7B-Instruct",
+                "content_event_types": ["message"],
+                "finish_event_types": ["message"],
+                "text_pointer": "/choices/0/delta/content",
+                "finish_pointer": "/choices/0/finish_reason",
+                "finish_values": ["stop"],
+            }
+        }
+        config_path.write_text(json.dumps(document), encoding="utf-8")
+        workspace = self.root / "workspace"
+        assets = AssetStore(workspace / "assets")
+        try:
+            from tokenizers import Tokenizer
+            from tokenizers.models import WordLevel
+            from tokenizers.pre_tokenizers import Whitespace
+        except ImportError:
+            valid_content = b'{"version":"1.0","model":{"type":"BPE"}}'
+        else:
+            tokenizer = Tokenizer(
+                WordLevel({"[UNK]": 0, "hello": 1}, unk_token="[UNK]")
+            )
+            tokenizer.pre_tokenizer = Whitespace()
+            tokenizer_path = self.root / "valid-tokenizer.json"
+            tokenizer.save(str(tokenizer_path))
+            valid_content = tokenizer_path.read_bytes()
+        valid_asset = assets.store(
+            io.BytesIO(valid_content),
+            filename="tokenizer.json",
+            max_bytes=64 * 1024 * 1024,
+        )
+        try:
+            from tokenizers import Tokenizer
+            from tokenizers.models import WordLevel
+            from tokenizers.pre_tokenizers import Whitespace
+        except ImportError:
+            unused_content = (
+                b'{"version":"1.0","model":{"type":"BPE"},"fixture":"unused"}'
+            )
+        else:
+            unused_tokenizer = Tokenizer(
+                WordLevel({"[UNK]": 0, "unused": 1}, unk_token="[UNK]")
+            )
+            unused_tokenizer.pre_tokenizer = Whitespace()
+            unused_path = self.root / "unused-tokenizer.json"
+            unused_tokenizer.save(str(unused_path))
+            unused_content = unused_path.read_bytes()
+        invalid_asset = assets.store(
+            io.BytesIO(unused_content),
+            filename="unused-tokenizer.json",
+            max_bytes=64 * 1024 * 1024,
+        )
+        catalog = TokenizerProfileCatalog(workspace / "tokenizers", assets)
+        catalog.upsert(
+            profile_id="qwen-fixture",
+            aliases=("Qwen2.5-7B-Instruct",),
+            asset=valid_asset,
+            revision="r1",
+            chat_template_scope="visible_text_only",
+        )
+        catalog.upsert(
+            profile_id="unused-fixture",
+            aliases=("unused-model",),
+            asset=invalid_asset,
+            revision="r1",
+            chat_template_scope="visible_text_only",
+        )
+        (assets.root / invalid_asset.storage_ref).write_bytes(b"tampered")
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            summary = await execute_job(config_path, workspace)
+        self.assertEqual(summary.completed_count, 3)
+        with RunStore(workspace / "runs" / "local") as store:
+            snapshot, _ = store.snapshot()
+        self.assertEqual(
+            [item["profile_id"] for item in snapshot["tokenizer_profiles"]],
+            ["qwen-fixture"],
+        )
+
+    async def test_performance_run_uses_workspace_tokenizer_profile_and_snapshots_it(
+        self,
+    ):
+        from aiperf.persistence.run_store import RunStore
+        from aiperf.tokenization.catalog import TokenizerProfileCatalog
+        from aiperf.tokenization.profiles import TokenizerRegistry
+
+        self.stream_response = True
+        self.stream_usage = False
+        config_path = self.write_config("performance")
+        document = read_json(config_path)
+        document["streaming_profiles"] = {
+            "call": {
+                "model_id": "Qwen2.5-7B-Instruct",
+                "content_event_types": ["message"],
+                "finish_event_types": ["message"],
+                "text_pointer": "/choices/0/delta/content",
+                "finish_pointer": "/choices/0/finish_reason",
+                "finish_values": ["stop"],
+            }
+        }
+        config_path.write_text(json.dumps(document), encoding="utf-8")
+        workspace = self.root / "workspace"
+        assets = AssetStore(workspace / "assets")
+        try:
+            from tokenizers import Tokenizer
+            from tokenizers.models import WordLevel
+            from tokenizers.pre_tokenizers import Whitespace
+        except ImportError:
+            tokenizer_content = b'{"version":"1.0","model":{"type":"BPE"}}'
+        else:
+            tokenizer = Tokenizer(
+                WordLevel({"[UNK]": 0, "hello": 1}, unk_token="[UNK]")
+            )
+            tokenizer.pre_tokenizer = Whitespace()
+            tokenizer_path = self.root / "tokenizer.json"
+            tokenizer.save(str(tokenizer_path))
+            tokenizer_content = tokenizer_path.read_bytes()
+        asset = assets.store(
+            io.BytesIO(tokenizer_content),
+            filename="tokenizer.json",
+            max_bytes=64 * 1024 * 1024,
+        )
+        TokenizerProfileCatalog(workspace / "tokenizers", assets).upsert(
+            profile_id="qwen-fixture",
+            aliases=("Qwen2.5-7B-Instruct", "qwen-fixture"),
+            asset=asset,
+            revision="r1",
+            chat_template_scope="visible_text_only",
+        )
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            summary = await execute_job(config_path, workspace)
+        self.assertEqual(summary.completed_count, 3)
+        self.assertEqual(len(self.calls), 6)
+        with RunStore(workspace / "runs" / "local") as store:
+            snapshot, _ = store.snapshot()
+            records = store.records()
+        self.assertEqual(
+            snapshot["tokenizer_profiles"][0]["profile_id"], "qwen-fixture"
+        )
+        self.assertEqual(
+            snapshot["tokenizer_profiles"][0]["resource_sha256"], asset.sha256
+        )
+        generation = records[0]["steps"][1]["generation"]
+        output_tokens = generation["output_tokens"]
+        expected_source = (
+            "local_tokenizer"
+            if TokenizerRegistry.runtime_available()
+            else "generic_estimate"
+        )
+        self.assertEqual(output_tokens["source"], expected_source)
+        if expected_source == "local_tokenizer":
+            self.assertEqual(output_tokens["token_count"], 1)
+        self.assertIn("output_text_only", output_tokens["method"])
+        self.assertEqual(output_tokens["profile_id"], "qwen-fixture")
+        self.assertEqual(output_tokens["resource_sha256"], asset.sha256)
+        self.assertEqual(output_tokens["revision"], "r1")
 
     async def test_editable_catalog_run_keeps_its_original_snapshot(self):
         config = self.write_config()

@@ -1,8 +1,10 @@
 """Transparent generic text-token estimates for models without local vocabularies."""
 
-from dataclasses import dataclass
 import math
 import unicodedata
+from dataclasses import dataclass
+
+GENERIC_ESTIMATOR_VERSION = "unicode_script_heuristic_v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +48,7 @@ def estimate_text_tokens(text: str) -> TokenEstimate:
             latin += 1
         else:
             in_latin_run = False
-            if category.startswith("P") or category.startswith("S"):
+            if category.startswith(("P", "S")):
                 punctuation += 1
     estimated = cjk + math.ceil(latin / 4) + punctuation
     low = 0 if estimated == 0 else max(1, math.floor(estimated * 0.7))
@@ -56,6 +58,6 @@ def estimate_text_tokens(text: str) -> TokenEstimate:
         low_tokens=low,
         high_tokens=high,
         source="generic_estimate",
-        method="unicode_script_heuristic_v1_tokenizer_estimate; range is not a guarantee",
+        method=f"{GENERIC_ESTIMATOR_VERSION}_tokenizer_estimate; range is not a guarantee",
         exact=False,
     )

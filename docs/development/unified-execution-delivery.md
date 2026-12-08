@@ -60,4 +60,14 @@ $env:PYTHONPATH = 'src'
 
 ## 后续开发顺序与未交付内容
 
-下一批先补标准效果采集 ZIP/本地导出恢复、Run 总磁盘配额、记录/汇总与协议版本，再增加 cURL 混合文档解析与映射推荐。之后接管理 API + 离线 Vue 页面、SSE/AI 指标、Linux ZIP Worker 与干净环境离线验证。异步轮询、输出文件下载、动态认证、复杂会话和远端 ID 复用策略按真实接口适配；不在本批伪装为通用已支持能力。
+Windows 工作台、数据集可选历史版本、多 cURL 工作流、效果重试/选中用例子 Run、SSE/AI 指标及离线 Tokenizer Profile 管理已按各自交付记录实现。仍待完成：标准任务/结果 ZIP 服务与 Linux Worker、Linux/干净环境离线发行验收、Microsoft Edge 可视全流程验收，以及真实内网接口的异步轮询/输出文件下载/动态认证适配。真实模型 Tokenizer 资源、许可和计数准确度需由用户提供或批准具体离线资产后再验收；CV 专用视觉预处理与视觉 Token 尚未实现。Run 总磁盘配额、跨 Run 历史合并等扩展也仍待单独排期。
+
+## 工作区 Tokenizer Profile 与性能 Run 接线（2026-12-09）
+
+Windows “模型资源”页可登记本地 `tokenizer.json`、规范化模型别名、revision 和明确的可见输出文本计数口径。资源通过既有 AssetStore 内容寻址保存；注册表原子写入，限制大小/数量、拒绝重复键、别名冲突、路径字段和无效 JSON。删除 Profile 不会删除共享 Asset。
+
+性能任务加载时只为 SSE Profile 声明的 `model_id` 选择别名命中的资源，并在首个网络请求前核验文件大小/SHA-256；若可选 `tokenizers` native library 可用，同时解析 Tokenizer JSON。没有匹配 Profile 时使用版本化的 `unicode_script_heuristic_v1` 估算；可选库缺失时对已匹配 Profile 仍带 Profile/资源来源信息地降级为估算；服务端可信 usage 优先于本地 tokenizer。运行期间 tokenizer 实例与已验证资源路径缓存，避免每个请求重复读取/哈希。Run 快照记录命中的 Profile 别名/版本/哈希/大小、SSE Profile 和通用估算器版本；业务正文不进入通用快照。
+
+本地文本 tokenizer extra 独立于 Windows Web 基础依赖；受控外网构建可用 `pip install .[web,model-tokenizers]`，对应 Windows/Python 3.11 依赖版本见专用 requirements 文件。安装/构建本身已验证；未制作哈希化 wheelhouse，也未完成许可证/供应链审批或 Linux 依赖验证。应用不自动调用 Hub、不运行 remote code、不下载 tokenizer。离线包须由用户/运维提供已审查资源。仅统计 SSE 产生的可见输出文本；不加特殊 Token、不还原 chat template、不估输入 Prompt。CV/VLM 图片和视频仍按明确图像/帧事实统计，绝不套用此文本 tokenizer。
+
+验证：Windows 原项目开发环境全套 **339 项通过，2 项可选依赖相关跳过**；另建 Python 3.11 隔离环境，按 Web+Tokenizer 锁安装真实 `tokenizers==0.23.3` 和 Web/API 测试依赖后，全套 **339 项通过、0 跳过**，包括合成 WordLevel tokenizer 实测及 SSE→Run 报告端到端。Vue 生产构建通过。全仓 E4/E7/E9/F 检查通过；改动文件 Ruff 检查和格式检查通过（测试文件沿用了原有 `SIM117` 基线忽略）。未完成 Edge 可视验收、真实 Qwen/DS/GLM 资源/许可/准确率验收及 Linux/离线 wheelhouse 验收。

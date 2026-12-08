@@ -40,6 +40,7 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.flaky = False
         self.fail_upload = False
         self.stream_response = False
+        self.stream_usage = True
         app = web.Application()
         app.router.add_post("/upload", self.upload)
         app.router.add_post("/call", self.call)
@@ -134,11 +135,17 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
                 status=200, headers={"Content-Type": "text/event-stream"}
             )
             await response.prepare(request)
-            for chunk in (
+            chunks = [
                 b": keepalive\n\n",
                 b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
-                b'data: {"choices":[{"finish_reason":"stop"}],"usage":{"completion_tokens":2}}\n\n',
-            ):
+            ]
+            if self.stream_usage:
+                chunks.append(
+                    b'data: {"choices":[{"finish_reason":"stop"}],"usage":{"completion_tokens":2}}\n\n'
+                )
+            else:
+                chunks.append(b'data: {"choices":[{"finish_reason":"stop"}]}\n\n')
+            for chunk in chunks:
                 await response.write(chunk)
             await response.write_eof()
             return response

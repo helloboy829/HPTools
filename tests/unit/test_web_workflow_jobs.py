@@ -546,7 +546,7 @@ class WorkflowJobApiTests(unittest.TestCase):
         self.assertNotIn("synthetic-secret", job_path.read_text(encoding="utf-8"))
         from aiperf.application.local_job import load_job
 
-        _config, cases, _workflow, transport, _settings, _profiles = load_job(
+        _config, cases, _workflow, transport, _settings, _profiles, _tokenizers = load_job(
             job_path, Path(self.temporary.name)
         )
         self.assertEqual(cases[0].case_id, "case-1")

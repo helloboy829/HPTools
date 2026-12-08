@@ -244,5 +244,5 @@ class GenerationTracker:
             False,
             estimate.low_tokens,
             estimate.high_tokens,
-            method=estimate.method,
+            method="output_text_only; " + estimate.method,
         )

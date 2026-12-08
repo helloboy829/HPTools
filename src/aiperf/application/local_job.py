@@ -21,6 +21,7 @@ from aiperf.datasets import (
 )
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
+from aiperf.tokenization.catalog import TokenizerProfileCatalog
 from aiperf.transport import AiohttpTransport, TargetPolicy, TransportLimits
 from aiperf.workflows.models import identifier, positive_number
 
@@ -295,6 +296,14 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
     if not cases:
         raise ValueError("dataset is empty")
     store = AssetStore(workspace / "assets")
+    tokenizer_registry = None
+    if config["test_kind"] == "performance":
+        tokenizer_registry = TokenizerProfileCatalog(
+            workspace / "tokenizers", store
+        ).registry(
+            model_ids=tuple(profile.model_id for profile in stream_profiles.values())
+        )
+        tokenizer_registry.verify_resources()
     assets = {}
     managed_assets = config.get("managed_assets", [])
     if not isinstance(managed_assets, list) or len(managed_assets) > 128:
@@ -370,7 +379,15 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
         assets=assets,
         ssl_context=ssl_context,
     )
-    return config, tuple(cases), workflow, transport, settings, stream_profiles
+    return (
+        config,
+        tuple(cases),
+        workflow,
+        transport,
+        settings,
+        stream_profiles,
+        tokenizer_registry,
+    )
 
 
 async def execute_job(
@@ -382,9 +399,15 @@ async def execute_job(
     case_ids: tuple[str, ...] | None = None,
     document: dict | None = None,
 ):
-    config, cases, workflow, transport, settings, stream_profiles = await _disk_call(
-        load_job, path, workspace, document=document
-    )
+    (
+        config,
+        cases,
+        workflow,
+        transport,
+        settings,
+        stream_profiles,
+        tokenizer_registry,
+    ) = await _disk_call(load_job, path, workspace, document=document)
     if config["test_kind"] == "performance" and resume:
         raise ValueError("performance cannot resume; create a new run")
     if resume:
@@ -485,6 +508,7 @@ async def execute_job(
                         store,
                         settings,
                         stream_profiles=stream_profiles,
+                        tokenizer_registry=tokenizer_registry,
                     ).run(config["run_id"], cases)
         except asyncio.CancelledError:
             # The coordinators handle active workers. Cover cancellations during

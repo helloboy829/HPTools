@@ -162,6 +162,19 @@ progress { display: block; width: 100%; margin: 14px 0 0; height: 10px; accent-c
   .lab-mapping .button { justify-self: start; }
 }
 
+.tokenizer-layout { display: grid; grid-template-columns: minmax(300px, 410px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.tokenizer-form { display: grid; gap: 14px; padding: 18px 20px; }
+.tokenizer-form textarea { width: 100%; resize: vertical; padding: 9px 10px; border: 1px solid #c6d2e4; border-radius: 7px; font: inherit; }
+.tokenizer-list { display: grid; gap: 10px; padding: 18px 20px; min-width: 0; }
+.tokenizer-item { border-top: 1px solid var(--border); padding: 12px 0 2px; overflow-wrap: anywhere; }
+.tokenizer-item-heading, .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tokenizer-item p { margin: 7px 0; color: var(--muted); font-size: .84rem; }
+.tokenizer-item code { font-size: .78rem; }
+.button.danger { color: #8d1723; }
+.warning-note, .success-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 7px; font-size: .88rem; line-height: 1.5; }
+.warning-note { color: #704a00; background: #fff8e5; border: 1px solid #f1dfaa; }
+.success-note { color: #126b50; background: #eaf8f2; border: 1px solid #b8e3d4; }
+@media (max-width: 760px) { .tokenizer-layout { grid-template-columns: minmax(0, 1fr); } }
 .dataset-layout { display: grid; grid-template-columns: minmax(220px, 285px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .dataset-sidebar, .dataset-editor { min-width: 0; }
 .dataset-new { display: block; margin: 12px; width: calc(100% - 24px); }

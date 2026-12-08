@@ -71,6 +71,34 @@ class TokenizerProfileTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 registry.count("mismatch", "hello")
 
+    def test_prompt_template_scope_is_rejected_until_prompt_rendering_exists(self):
+        with self.assertRaisesRegex(ValueError, "visible output text"):
+            ModelProfile(
+                "prompt-scope",
+                ("prompt-scope",),
+                "tokenizer.json",
+                "c" * 64,
+                chat_template_scope="rendered_prompt",
+            )
+
+    def test_profile_metadata_rejects_invalid_revision_and_size(self):
+        with self.assertRaisesRegex(ValueError, "revision"):
+            ModelProfile(
+                "bad-revision",
+                ("bad-revision",),
+                "bad.json",
+                "a" * 64,
+                revision=" ",
+            )
+        with self.assertRaisesRegex(ValueError, "tokenizer_size_bytes"):
+            ModelProfile(
+                "bad-size",
+                ("bad-size",),
+                "bad.json",
+                "b" * 64,
+                tokenizer_size_bytes=True,
+            )
+
     def test_unknown_and_ambiguous_aliases_do_not_silently_choose(self):
         first = ModelProfile("one", ("model-one",), "one.json", "1" * 64)
         second = ModelProfile("two", ("model-two",), "two.json", "2" * 64)
@@ -83,6 +111,15 @@ class TokenizerProfileTests(unittest.TestCase):
                     Path(temporary),
                     (first, ModelProfile("dup", ("MODEL-ONE",), "dup.json", "3" * 64)),
                 )
+
+    def test_duplicate_profile_ids_are_rejected_even_with_distinct_aliases(self):
+        first = ModelProfile("duplicate", ("model-one",), "one.json", "1" * 64)
+        second = ModelProfile("duplicate", ("model-two",), "two.json", "2" * 64)
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            self.assertRaisesRegex(ValueError, "profile IDs must be unique"),
+        ):
+            TokenizerRegistry(Path(temporary), (first, second))
 
     def test_tokenizer_library_import_is_optional_for_estimator(self):
         with patch.dict("sys.modules", {"tokenizers": None}):

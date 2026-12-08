@@ -112,6 +112,109 @@ class PerformanceExecutionTests(unittest.IsolatedAsyncioTestCase):
                 report["output_tokens"]["source_counts"], {"server_usage": 1}
             )
 
+    async def test_tokenizer_registry_is_used_and_snapshotted_for_streaming_run(self):
+        from aiperf.protocols import GenerationProfile
+        from aiperf.reporting import summarize
+        from aiperf.tokenization.profiles import TokenCount
+
+        class RecordingRegistry:
+            def __init__(self):
+                self.calls = []
+                self.profiles = [
+                    {
+                        "profile_id": "qwen-fixture",
+                        "aliases": ["synthetic-qwen"],
+                        "sha256": "a" * 64,
+                        "revision": "r1",
+                    }
+                ]
+
+            def count(self, model_id, text):
+                self.calls.append((model_id, text))
+                return TokenCount(
+                    3, "local_tokenizer", "qwen-fixture", "a" * 64, "r1", True
+                )
+
+            def snapshot(self):
+                return self.profiles
+
+        self.stream_response = True
+        registry = RecordingRegistry()
+        profile = GenerationProfile(
+            model_id="synthetic-qwen",
+            content_event_types=("message",),
+            finish_event_types=("message",),
+            text_pointer="/choices/0/delta/content",
+            finish_pointer="/choices/0/finish_reason",
+            finish_values=("stop",),
+        )
+        config = PerformanceConfig(1, 2, 2, request_count=1)
+        with RunStore(self.root / "perf") as store:
+            await PerformanceCoordinator(
+                self.spec,
+                self.transport(),
+                store,
+                config,
+                stream_profiles={"call": profile},
+                tokenizer_registry=registry,
+            ).run("perf", self.cases(1))
+            generation = store.records()[0]["steps"][1]["generation"]
+            snapshot, _ = store.snapshot()
+            report = summarize(store)
+            self.assertEqual(registry.calls, [("synthetic-qwen", "hello")])
+            self.assertEqual(generation["output_tokens"]["token_count"], 3)
+            self.assertEqual(generation["output_tokens"]["source"], "local_tokenizer")
+            self.assertEqual(snapshot["tokenizer_profiles"], registry.profiles)
+            self.assertEqual(
+                snapshot["token_estimator_version"], "unicode_script_heuristic_v1"
+            )
+            self.assertEqual(
+                report["output_tokens"]["source_counts"], {"local_tokenizer": 1}
+            )
+
+    async def test_server_usage_remains_higher_priority_than_registered_tokenizer(self):
+        from aiperf.protocols import GenerationProfile
+        from aiperf.tokenization.profiles import TokenCount
+
+        class RecordingRegistry:
+            def __init__(self):
+                self.calls = []
+
+            def count(self, model_id, text):
+                self.calls.append((model_id, text))
+                return TokenCount(3, "local_tokenizer", "qwen", "a" * 64, "r1", True)
+
+            def snapshot(self):
+                return []
+
+        self.stream_response = True
+        self.stream_usage = True
+        registry = RecordingRegistry()
+        profile = GenerationProfile(
+            model_id="synthetic-qwen",
+            content_event_types=("message",),
+            finish_event_types=("message",),
+            usage_event_types=("message",),
+            text_pointer="/choices/0/delta/content",
+            usage_pointer="/usage/completion_tokens",
+            finish_pointer="/choices/0/finish_reason",
+            finish_values=("stop",),
+        )
+        config = PerformanceConfig(1, 2, 2, request_count=1)
+        with RunStore(self.root / "perf") as store:
+            await PerformanceCoordinator(
+                self.spec,
+                self.transport(),
+                store,
+                config,
+                stream_profiles={"call": profile},
+                tokenizer_registry=registry,
+            ).run("perf", self.cases(1))
+            generation = store.records()[0]["steps"][1]["generation"]
+        self.assertEqual(generation["output_tokens"]["source"], "server_usage")
+        self.assertEqual(generation["output_tokens"]["token_count"], 2)
+        self.assertEqual(registry.calls, [])
+
     async def test_coordinator_rejects_effect_business_rules_before_sending(self):
         spec = replace(
             self.spec,

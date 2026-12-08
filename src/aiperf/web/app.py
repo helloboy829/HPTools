@@ -3,7 +3,7 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import BoundedSemaphore
@@ -31,9 +31,9 @@ from aiperf.errors import AIperfError
 from aiperf.packages import PackageError
 from aiperf.persistence.run_store import RunStoreError
 
+from .datasets import DatasetService
 from .effect_details import case_detail, case_page
 from .effect_exports import export_effect
-from .datasets import DatasetService
 from .execution import CONFIG_ERRORS, LocalJobError, LocalRuns
 from .history import History
 from .request_batch import MAX_BATCH_INPUT
@@ -51,6 +51,7 @@ from .request_lab import (
     import_curl_document,
     read_payload,
 )
+from .tokenizer_profiles import TokenizerProfileInput, TokenizerProfileService
 
 DIST = Path(__file__).resolve().parent / "dist"
 ID_PATTERN = r"^[A-Za-z0-9_-]{1,128}$"
@@ -164,6 +165,7 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
     local = LocalRuns(workspace)
     request_lab = RequestLab(workspace, lambda: local.task is not None)
     datasets = DatasetService(workspace)
+    tokenizer_profiles = TokenizerProfileService(local.workspace)
     download_slot = BoundedSemaphore(1)
 
     @asynccontextmanager
@@ -370,6 +372,29 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
             raise LocalJobError(
                 503, "ASSET_UPLOAD_FAILED", "无法保存该附件。"
             ) from None
+
+    @app.get("/api/v1/tokenizer-profiles")
+    def list_tokenizer_profiles():
+        return tokenizer_profiles.list()
+
+    @app.post(
+        "/api/v1/tokenizer-profiles",
+        status_code=201,
+        dependencies=[Depends(require_same_origin)],
+    )
+    def save_tokenizer_profile(payload: TokenizerProfileInput):
+        return tokenizer_profiles.upsert(payload)
+
+    @app.delete(
+        "/api/v1/tokenizer-profiles/{profile_id}",
+        status_code=204,
+        dependencies=[Depends(require_same_origin)],
+    )
+    def delete_tokenizer_profile(
+        profile_id: Annotated[str, ApiPath(pattern=r"^[A-Za-z0-9._-]{1,128}$")],
+    ):
+        tokenizer_profiles.delete(profile_id)
+        return Response(status_code=204)
 
     @app.get("/api/v1/datasets")
     def list_datasets(
@@ -664,9 +689,7 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
                     "type": event_type,
                     "run_id": run_id,
                     "sequence": sequence,
-                    "at_utc": datetime.now(timezone.utc)
-                    .isoformat()
-                    .replace("+00:00", "Z"),
+                    "at_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                     "data": data,
                 }
             )

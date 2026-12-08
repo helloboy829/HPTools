@@ -12,6 +12,7 @@ from aiperf.datasets.models import DatasetCase
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
 from aiperf.protocols import GenerationProfile
+from aiperf.tokenization.estimators import GENERIC_ESTIMATOR_VERSION
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import (
     TransactionIdentity,
@@ -97,6 +98,7 @@ class PerformanceCoordinator:
         config: PerformanceConfig,
         *,
         stream_profiles: dict[str, GenerationProfile] | None = None,
+        tokenizer_registry: object | None = None,
     ) -> None:
         if not isinstance(config, PerformanceConfig):
             raise TypeError("config must be a validated PerformanceConfig")
@@ -107,6 +109,14 @@ class PerformanceCoordinator:
         self.store = store
         self.config = config
         self.stream_profiles = dict(stream_profiles or {})
+        if tokenizer_registry is not None and (
+            not callable(getattr(tokenizer_registry, "count", None))
+            or not callable(getattr(tokenizer_registry, "snapshot", None))
+        ):
+            raise TypeError(
+                "tokenizer_registry must provide count and snapshot methods"
+            )
+        self.tokenizer_registry = tokenizer_registry
         if config.measurement_scope == "call_only":
             ids = [step.step_id for step in self.spec.request.steps]
             if (
@@ -145,6 +155,12 @@ class PerformanceCoordinator:
             "streaming_profiles": {
                 key: asdict(value) for key, value in self.stream_profiles.items()
             },
+            "token_estimator_version": GENERIC_ESTIMATOR_VERSION,
+            "tokenizer_profiles": (
+                self.tokenizer_registry.snapshot()
+                if self.tokenizer_registry is not None
+                else []
+            ),
             "transport": self.transport.configuration_facts(),
         }
         await self.transport.validate_steps(self.spec.request.steps)
@@ -183,6 +199,7 @@ class PerformanceCoordinator:
                         self.spec,
                         identity=TransactionIdentity(run_id, index, case.case_id),
                         stream_profiles=self.stream_profiles,
+                        tokenizer_registry=self.tokenizer_registry,
                     )
                     result = await runner.run(
                         case,
@@ -287,6 +304,7 @@ class PerformanceCoordinator:
                 self.spec,
                 identity=identity,
                 stream_profiles=self.stream_profiles,
+                tokenizer_registry=self.tokenizer_registry,
             )
 
             async def measured_send(step):

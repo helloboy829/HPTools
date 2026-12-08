@@ -1,0 +1,17 @@
+# Complete Windows / Python 3.11 Web runtime with optional local tokenizer support.
+# Build the wheelhouse in a controlled external environment; this lock is not a wheelhouse.
+-r windows-py311-web.txt
+
+# Optional model-tokenizers extra and its resolved Windows runtime dependencies.
+tokenizers==0.23.3
+huggingface-hub==2.6.0
+filelock==4.3.3
+fsspec==2026.9.0
+hf-xet==1.8.2
+httpx2==2.18.1
+httpcore2==2.18.1
+packaging==26.4
+PyYAML==6.0.4
+tqdm==4.70.1
+truststore==0.10.5
+colorama==0.4.6

@@ -84,6 +84,7 @@ Windows 路径需测试空格、中文、UNC/网络路径策略、盘符和反�
 - 依赖解析在联网的受控构建环境完成，最终安装包需记录源、版本、哈希和许可证清单。
 - 运行环境启动和任务执行不要求公网依赖下载。
 - 如启用本地 tokenizer，额外携带模型词表、配置、版本与哈希；禁止运行时自动下载。普通组件的 HTTP 指标与效果采集不得强制依赖大型模型包。
+- 精确本地文本 Tokenizer 计数可选择安装 `model-tokenizers` 可选 extra；Windows Web+Tokenizer 的依赖版本见 [专用离线锁文件](../requirements/windows-py311-web-tokenizers.txt)。仅在受控外网构建阶段解析/下载依赖，运行时代码只调用本地 `Tokenizer.from_file`，不访问 Hugging Face Hub。未安装可选库或没有别名匹配资源时，报告继续使用有范围的通用估算；普通 HTTP 指标和效果采集不依赖此可选包。
 - Vue 构建只发生在开发/构建环境；发布静态文件，不在 Windows 运行时调用 npm。
 - Docker 镜像使用明确版本和摘要；禁止 `latest` 作为可复现发布标识。
 - 发布物附带 SHA-256；若内网供应链要求签名，增加签名验证流程（待确认）。
