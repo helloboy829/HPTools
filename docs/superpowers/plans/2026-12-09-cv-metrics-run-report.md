@@ -69,7 +69,7 @@
 
 - [x] Document exact pointers, validation, denominator/time window, response-byte semantics and no-inference boundary.
 - [x] Run full suite in standard and tokenizer-enabled Python environments, baseline static checks plus touched-file Ruff/format checks, Vite build, and `git diff --check`.
-- [ ] Commit/push the bounded branch; verify `origin/main` has not moved; fast-forward merge; rerun validation on merged main and push.
+- [x] Commit/push the bounded branch; verify `origin/main` has not moved; fast-forward merge; rerun validation on merged main and push.
 
 ### Scope limits
 
