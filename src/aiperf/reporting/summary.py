@@ -41,6 +41,241 @@ def effect_case_record(run_id: str, case: dict, history: list[dict]) -> dict:
     }
 
 
+def _cv_report(
+    profiles: object,
+    samples: dict[str, dict],
+    *,
+    scheduled: int,
+    elapsed_seconds: float | None,
+) -> dict:
+    if not isinstance(profiles, dict):
+        raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_profile_snapshot")
+    result = {}
+    for step_id, profile in profiles.items():
+        if not isinstance(step_id, str) or not isinstance(profile, dict):
+            raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_profile_snapshot")
+        data = samples.get(step_id, {})
+
+        def metric(field: str, current: dict = data) -> dict:
+            count = current.get(f"{field}_count", 0)
+            return {
+                "total": current.get(f"{field}_total", 0) if count else None,
+                "coverage": count / scheduled if scheduled else 0.0,
+                "observations": count,
+            }
+
+        response_count = data.get("response_bytes_count", 0)
+        complete_count = data.get("response_complete_count", 0)
+        incomplete_count = data.get("response_incomplete_count", 0)
+        images = metric("images")
+        frames = metric("frames")
+        elapsed = elapsed_seconds if elapsed_seconds and elapsed_seconds > 0 else None
+        image_work = data.get("image_elapsed_work", 0)
+        frame_work = data.get("frame_elapsed_work", 0)
+        result[step_id] = {
+            "profile": profile,
+            "observation_count": data.get("attempted_observations", 0),
+            "not_attempted_observations": data.get("not_attempted_observations", 0),
+            "observation_coverage": (
+                data.get("attempted_observations", 0) / scheduled if scheduled else 0.0
+            ),
+            "completed_steps": data.get("completed_steps", 0),
+            "failed_steps": data.get("failed_steps", 0),
+            "interrupted_steps": data.get("interrupted_steps", 0),
+            "skipped_steps": data.get("skipped_steps", 0),
+            "unrecorded_steps": data.get("unrecorded_steps", 0),
+            "images": images,
+            "frames": frames,
+            "pixels": metric("pixels"),
+            "dimensions": {
+                "width_min": data.get("width_min"),
+                "width_max": data.get("width_max"),
+                "width_coverage": data.get("width_count", 0) / scheduled
+                if scheduled
+                else 0.0,
+                "height_min": data.get("height_min"),
+                "height_max": data.get("height_max"),
+                "height_coverage": data.get("height_count", 0) / scheduled
+                if scheduled
+                else 0.0,
+            },
+            "input_bytes": metric("input_bytes"),
+            "response_bytes": {
+                "total": data.get("response_bytes_total", 0)
+                if response_count
+                else None,
+                "coverage": response_count / scheduled if scheduled else 0.0,
+                "completeness_coverage": (
+                    (complete_count + incomplete_count) / scheduled
+                    if scheduled
+                    else 0.0
+                ),
+                "observations": response_count,
+                "complete_observations": complete_count,
+                "incomplete_observations": incomplete_count,
+                "all_complete": False
+                if incomplete_count > 0
+                else True
+                if complete_count == scheduled and scheduled > 0
+                else None,
+            },
+            "requests_per_second": (
+                data.get("attempted_observations", 0) / elapsed if elapsed else None
+            ),
+            "images_per_second": images["total"] / elapsed
+            if images["total"] is not None and elapsed
+            else None,
+            "frames_per_second": frames["total"] / elapsed
+            if frames["total"] is not None and elapsed
+            else None,
+            "observed_step_latency_ms": data.get("step_elapsed_total_ms", 0)
+            / data.get("step_elapsed_count", 1)
+            if data.get("step_elapsed_count", 0)
+            else None,
+            "amortized_ms_per_image": data.get("image_elapsed_total_ms", 0) / image_work
+            if image_work > 0
+            else None,
+            "amortized_ms_per_frame": data.get("frame_elapsed_total_ms", 0) / frame_work
+            if frame_work > 0
+            else None,
+            "latency_basis": "matched_cv_step_elapsed_over_explicit_workload_count",
+            "visual_tokens": {
+                "count": None,
+                "source": "unavailable",
+                "reason": "visual_preprocessor_not_configured",
+            },
+        }
+    return result
+
+
+def _accumulate_cv_step_status(
+    samples: dict[str, dict], step_id: str, *, status: str | None, unrecorded: bool
+) -> None:
+    target = samples.setdefault(
+        step_id,
+        {
+            "attempted_observations": 0,
+            "not_attempted_observations": 0,
+            "completed_steps": 0,
+            "failed_steps": 0,
+            "interrupted_steps": 0,
+            "skipped_steps": 0,
+            "unrecorded_steps": 0,
+        },
+    )
+    if status == "completed":
+        target["completed_steps"] += 1
+    elif status == "failed":
+        target["failed_steps"] += 1
+    elif status == "interrupted":
+        target["interrupted_steps"] += 1
+    elif status == "skipped":
+        target["skipped_steps"] += 1
+    if unrecorded:
+        target["unrecorded_steps"] += 1
+    target["not_attempted_observations"] += 1
+
+
+def _accumulate_cv_sample(
+    samples: dict[str, dict],
+    step_id: str,
+    value: object,
+    *,
+    network_attempted: bool,
+    status: str | None,
+) -> None:
+    if not isinstance(value, dict):
+        raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_step_record")
+    fields = ("images", "frames", "pixels", "input_bytes", "response_bytes")
+    target = samples.setdefault(
+        step_id,
+        {
+            "attempted_observations": 0,
+            "not_attempted_observations": 0,
+            "completed_steps": 0,
+            "failed_steps": 0,
+            "interrupted_steps": 0,
+            "skipped_steps": 0,
+            "unrecorded_steps": 0,
+            **{
+                f"{field}_{suffix}": 0
+                for field in fields
+                for suffix in ("total", "count")
+            },
+            "response_complete_count": 0,
+            "response_incomplete_count": 0,
+            "step_elapsed_total_ms": 0.0,
+            "step_elapsed_count": 0,
+            "image_elapsed_total_ms": 0.0,
+            "image_elapsed_work": 0,
+            "frame_elapsed_total_ms": 0.0,
+            "frame_elapsed_work": 0,
+            "width_count": 0,
+            "width_min": None,
+            "width_max": None,
+            "height_count": 0,
+            "height_min": None,
+            "height_max": None,
+        },
+    )
+    if status == "completed":
+        target["completed_steps"] += 1
+    elif status == "failed":
+        target["failed_steps"] += 1
+    elif status == "interrupted":
+        target["interrupted_steps"] += 1
+    elif status == "skipped":
+        target["skipped_steps"] += 1
+    if network_attempted:
+        target["attempted_observations"] += 1
+    else:
+        target["not_attempted_observations"] += 1
+        return
+    for field in fields:
+        number = value.get(field)
+        if number is None:
+            continue
+        if type(number) is not int or number < 0:
+            raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_count_fact")
+        target[f"{field}_total"] += number
+        target[f"{field}_count"] += 1
+    for field in ("width", "height"):
+        dimension = value.get(field)
+        if dimension is None:
+            continue
+        if type(dimension) is not int or dimension < 0:
+            raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_dimension")
+        target[f"{field}_count"] += 1
+        target[f"{field}_min"] = (
+            dimension
+            if target[f"{field}_min"] is None
+            else min(target[f"{field}_min"], dimension)
+        )
+        target[f"{field}_max"] = (
+            dimension
+            if target[f"{field}_max"] is None
+            else max(target[f"{field}_max"], dimension)
+        )
+    complete = value.get("response_complete")
+    if complete is not None and type(complete) is not bool:
+        raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_response_complete")
+    if complete is True:
+        target["response_complete_count"] += 1
+    elif complete is False:
+        target["response_incomplete_count"] += 1
+    elapsed = value.get("elapsed_ms")
+    if elapsed is not None:
+        if type(elapsed) not in (int, float) or not isfinite(elapsed) or elapsed < 0:
+            raise RunStoreError("CHECKPOINT_INVALID", "invalid_cv_step_latency")
+        target["step_elapsed_total_ms"] += elapsed
+        target["step_elapsed_count"] += 1
+        for field, prefix in (("images", "image"), ("frames", "frame")):
+            work = value.get(field)
+            if type(work) is int and work > 0:
+                target[f"{prefix}_elapsed_total_ms"] += elapsed
+                target[f"{prefix}_elapsed_work"] += work
+
+
 def summarize(store: RunStore) -> dict:
     snapshot, digest = store.snapshot()
     format = snapshot.get("format")
@@ -114,6 +349,7 @@ def summarize(store: RunStore) -> dict:
     output_token_estimate_low = output_token_estimate_high = 0
     output_token_estimate_range_samples = 0
     generation_duration_total_ms = 0.0
+    cv_samples: dict[str, dict] = {}
     token_rate_observations = 0
     token_rate_count_total = 0
     try:
@@ -145,7 +381,30 @@ def summarize(store: RunStore) -> dict:
                     "INSERT INTO samples VALUES (?,?)",
                     (record.get("source_case_id"), duration),
                 )
-            for step in record.get("steps", []):
+            for step_index, step in enumerate(record.get("steps", [])):
+                cv_metrics = step.get("cv_metrics")
+                if cv_metrics is not None:
+                    step_id = step.get("step_id")
+                    if not isinstance(step_id, str):
+                        raise RunStoreError(
+                            "CHECKPOINT_INVALID", "cv_step_identity_missing"
+                        )
+                    _accumulate_cv_sample(
+                        cv_samples,
+                        step_id,
+                        cv_metrics,
+                        network_attempted=step.get("network_attempted") is True,
+                        status=step.get("status"),
+                    )
+                elif isinstance(step.get("step_id"), str) and step[
+                    "step_id"
+                ] in snapshot.get("cv_profiles", {}):
+                    _accumulate_cv_step_status(
+                        cv_samples,
+                        step["step_id"],
+                        status=step.get("status"),
+                        unrecorded=False,
+                    )
                 generation = step.get("generation")
                 if isinstance(generation, dict):
                     generation_observations += 1
@@ -221,6 +480,20 @@ def summarize(store: RunStore) -> dict:
             if attempt["case_id"].startswith("request-"):
                 all_attempts += 1
                 uncertain += attempt["status"] in {"running", "interrupted"}
+        for step_id in snapshot.get("cv_profiles", {}):
+            target = cv_samples.setdefault(
+                step_id,
+                {"attempted_observations": 0, "not_attempted_observations": 0},
+            )
+            classified = target.get("attempted_observations", 0) + target.get(
+                "not_attempted_observations", 0
+            )
+            unrecorded = max(0, all_attempts - classified)
+            if unrecorded:
+                target["not_attempted_observations"] += unrecorded
+                target["unrecorded_steps"] = (
+                    target.get("unrecorded_steps", 0) + unrecorded
+                )
         db.execute("CREATE INDEX durations ON samples(duration)")
         n, minimum, maximum, mean = db.execute(
             "SELECT count(*),min(duration),max(duration),avg(duration) FROM samples"
@@ -313,6 +586,12 @@ def summarize(store: RunStore) -> dict:
                     else None
                 ),
             },
+            cv_metrics=_cv_report(
+                snapshot.get("cv_profiles", {}),
+                cv_samples,
+                scheduled=all_attempts,
+                elapsed_seconds=elapsed,
+            ),
             output_tokens={
                 "counted_observations": sum(output_token_source_counts.values()),
                 "source_counts": dict(output_token_source_counts),

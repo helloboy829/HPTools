@@ -1,12 +1,12 @@
 import asyncio
-from collections import Counter
 import gzip
 import io
-from pathlib import Path
 import socket
 import ssl
 import tempfile
 import unittest
+from collections import Counter
+from pathlib import Path
 from unittest.mock import patch
 
 from aiohttp import web
@@ -470,6 +470,10 @@ class HttpTransportTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TransportError) as raised:
             await self.transport(cache=8, maximum=16).send(self.step("/large"))
         self.assertEqual(raised.exception.code, "RESPONSE_TOO_LARGE")
+        self.assertEqual(raised.exception.details["http_status"], 200)
+        self.assertGreaterEqual(raised.exception.details["received_bytes"], 17)
+        self.assertFalse(raised.exception.details["response_complete"])
+        self.assertGreaterEqual(raised.exception.details["elapsed_ms"], 0)
 
     async def test_decompressed_response_is_counted_and_limited(self):
         facts = await self.transport(cache=32).send(self.step("/gzip"))

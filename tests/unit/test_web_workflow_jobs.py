@@ -546,9 +546,16 @@ class WorkflowJobApiTests(unittest.TestCase):
         self.assertNotIn("synthetic-secret", job_path.read_text(encoding="utf-8"))
         from aiperf.application.local_job import load_job
 
-        _config, cases, _workflow, transport, _settings, _profiles, _tokenizers = load_job(
-            job_path, Path(self.temporary.name)
-        )
+        (
+            _config,
+            cases,
+            _workflow,
+            transport,
+            _settings,
+            _profiles,
+            _cv_profiles,
+            _tokenizers,
+        ) = load_job(job_path, Path(self.temporary.name))
         self.assertEqual(cases[0].case_id, "case-1")
         self.assertIn(self.asset["asset_id"], transport._assets)
         asyncio.run(transport.close())
@@ -652,6 +659,91 @@ class WorkflowJobApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.get("/api/v1/local-jobs").json()["items"], [])
+
+    def test_saves_and_validates_per_step_cv_metric_profiles(self):
+        from aiperf.datasets import DatasetCatalog, DatasetFormat
+
+        DatasetCatalog(Path(self.temporary.name) / "datasets").update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"question":"hello","asset":"'
+            + self.asset["asset_id"].encode("ascii")
+            + b'","images":2,"frames":0,"width":10,"height":20,"input_bytes":100}}\n',
+        )
+        payload = self.payload(test_kind="performance")
+        payload["cv_profiles"] = {
+            "run": {
+                "images_pointer": "/values/images",
+                "frames_pointer": "/values/frames",
+                "width_pointer": "/values/width",
+                "height_pointer": "/values/height",
+                "input_bytes_pointer": "/values/input_bytes",
+            }
+        }
+        response = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json=payload,
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        job_path = Path(self.temporary.name) / "jobs" / response.json()["file"]
+        job = json.loads(job_path.read_text(encoding="utf-8"))
+        self.assertEqual(job["cv_profiles"]["run"]["width_pointer"], "/values/width")
+
+        for invalid_profiles in (
+            {"unknown": {"images_pointer": "/values/images"}},
+            {"run": {"width_pointer": "/values/width"}},
+            {"run": {"images_pointer": "/secret/images"}},
+            {"run": {"images_pointer": "/values/refresh_token_value"}},
+            {"run": {"images_pointer": "/values/tokenizer_api_key"}},
+        ):
+            invalid = self.client.post(
+                "/api/v1/local-jobs/from-workflow",
+                json={**payload, "cv_profiles": invalid_profiles},
+                headers={"Origin": self.origin},
+            )
+            self.assertEqual(invalid.status_code, 422, invalid.text)
+
+        effect = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json={
+                **self.payload(test_kind="effect"),
+                "cv_profiles": payload["cv_profiles"],
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(effect.status_code, 422, effect.text)
+
+        call_only = self.payload(test_kind="performance")
+        call_only["measurement_scope"] = "call_only"
+        call_only["call_only_start_step"] = "run"
+        call_only["remote_ids_reusable"] = True
+        call_only["prepared_ttl_seconds"] = 60
+        call_only["cv_profiles"] = {"upload": {"images_pointer": "/values/images"}}
+        rejected_preparation_profile = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json=call_only,
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(rejected_preparation_profile.status_code, 422)
+
+        DatasetCatalog(Path(self.temporary.name) / "datasets").update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"question":"hello","asset":"'
+            + self.asset["asset_id"].encode("ascii")
+            + b'","images":2}}\n'
+            b'{"case_id":"case-2","values":{"question":"bad","asset":"'
+            + self.asset["asset_id"].encode("ascii")
+            + b'","images":"unknown"}}\n',
+        )
+        invalid_dataset = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json=payload,
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(invalid_dataset.status_code, 422, invalid_dataset.text)
+        self.assertEqual(len(self.client.get("/api/v1/local-jobs").json()["items"]), 1)
 
     def test_saves_and_validates_step_streaming_profile(self):
         payload = self.payload(test_kind="performance")

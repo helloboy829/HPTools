@@ -235,6 +235,28 @@ onUnmounted(() => {
                 <div><dt>Token 来源</dt><dd>{{ Object.entries(report.output_tokens?.source_counts ?? {}).map(([source, count]) => `${source}: ${count}`).join('；') || '不可测' }}</dd></div>
               </dl>
               <p class="muted">{{ report.ttft_unavailable_reason ? `TTFT 不可测原因：${report.ttft_unavailable_reason}` : 'TTFT 为已观测生成步骤的平均值。' }} Token 吞吐及范围按报告的计数来源解释；若仅有块级事件，不会冒称逐 Token 实测 ITL。</p>
+              <div v-if="Object.keys(report.cv_metrics ?? {}).length" class="detail-title separated"><h3>CV / 图像与视频工作量</h3><span>显式数据集事实，不含视觉 Token 推测</span></div>
+              <section v-for="(cv, stepId) in (report.cv_metrics ?? {})" :key="stepId" class="cv-report">
+                <h4>步骤 {{ stepId }}</h4>
+                <dl class="facts">
+                  <div><dt>CV 请求 / 秒</dt><dd>{{ number(cv.requests_per_second, decimal) }} · 实际尝试 {{ number(cv.observation_count) }} / 计划 {{ percent(cv.observation_coverage) }}；未尝试 {{ number(cv.not_attempted_observations) }}</dd></div>
+                  <div><dt>CV 步骤状态</dt><dd>完成 {{ number(cv.completed_steps) }} · 失败 {{ number(cv.failed_steps) }} · 中断 {{ number(cv.interrupted_steps) }} · 跳过 {{ number(cv.skipped_steps) }} · 未记录 {{ number(cv.unrecorded_steps) }}</dd></div>
+                  <div><dt>图片数 / 覆盖</dt><dd>{{ number(cv.images?.total) }} / {{ percent(cv.images?.coverage) }}</dd></div>
+                  <div><dt>输入图片 / 秒</dt><dd>{{ number(cv.images_per_second, decimal) }}</dd></div>
+                  <div><dt>帧数 / 覆盖</dt><dd>{{ number(cv.frames?.total) }} / {{ percent(cv.frames?.coverage) }}</dd></div>
+                  <div><dt>输入帧 / 秒</dt><dd>{{ number(cv.frames_per_second, decimal) }}</dd></div>
+                  <div><dt>像素总量</dt><dd>{{ number(cv.pixels?.total) }} · 覆盖 {{ percent(cv.pixels?.coverage) }}</dd></div>
+                  <div><dt>输入尺寸范围</dt><dd>{{ cv.dimensions?.width_min == null ? "—" : `${cv.dimensions.width_min}–${cv.dimensions.width_max} × ${cv.dimensions.height_min}–${cv.dimensions.height_max}` }} · 覆盖 {{ percent(cv.dimensions?.width_coverage) }}</dd></div>
+                  <div><dt>输入字节</dt><dd>{{ number(cv.input_bytes?.total) }} · 覆盖 {{ percent(cv.input_bytes?.coverage) }}</dd></div>
+                  <div><dt>HTTP 响应字节</dt><dd>{{ number(cv.response_bytes?.total) }} · 覆盖 {{ percent(cv.response_bytes?.coverage) }}</dd></div>
+                  <div><dt>响应完整性 / 覆盖</dt><dd>{{ cv.response_bytes?.all_complete === true ? '全部完整' : cv.response_bytes?.all_complete === false ? `完整 ${cv.response_bytes?.complete_observations ?? 0} / 不完整 ${cv.response_bytes?.incomplete_observations ?? 0}` : '部分不可判定' }} · {{ percent(cv.response_bytes?.completeness_coverage) }}</dd></div>
+                  <div><dt>CV 步骤平均时延</dt><dd>{{ number(cv.observed_step_latency_ms, decimal) }} ms</dd></div>
+                  <div><dt>摊销时延 / 图片</dt><dd>{{ number(cv.amortized_ms_per_image, decimal) }} ms</dd></div>
+                  <div><dt>摊销时延 / 帧</dt><dd>{{ number(cv.amortized_ms_per_frame, decimal) }} ms</dd></div>
+                  <div><dt>视觉 Token</dt><dd>{{ cv.visual_tokens?.count == null ? '不可测' : number(cv.visual_tokens.count) }}</dd></div>
+                </dl>
+                <p class="muted">请求图片/s 与帧/s 按 Run 正式测量窗口计算，表示实际尝试请求携带的显式输入工作量而非服务端成功处理计数；摊销时延是匹配计数样本的步骤时延总和除以相应图片/帧数，不等同单张/单帧实测延迟。{{ cv.visual_tokens?.reason === 'visual_preprocessor_not_configured' ? '未配置视觉预处理器，不推测视觉 Token。' : '' }}</p>
+              </section>
             </div>
 
             <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" @job-selected="selectJob" />

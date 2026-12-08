@@ -209,6 +209,9 @@ progress { display: block; width: 100%; margin: 14px 0 0; height: 10px; accent-c
 .candidate-toggle input { accent-color: var(--accent); }
 .workflow-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
 .workflow-step { display: grid; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+.cv-profile { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: #fbfcfe; }
+.cv-profile legend { padding: 0 6px; font-size: .86rem; font-weight: 700; }
+.cv-profile .dataset-field input { min-width: 0; }
 .step-heading { display: flex; gap: 10px; align-items: end; justify-content: space-between; flex-wrap: wrap; }
 .step-heading>.dataset-field { min-width: 180px; flex: 1; }
 .step-order { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -230,6 +233,8 @@ progress { display: block; width: 100%; margin: 14px 0 0; height: 10px; accent-c
 @media (max-width: 900px) { .workflow-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .mapping-row { grid-template-columns: minmax(0, 1fr); } .extraction-row { grid-template-columns: minmax(0, 1fr); } }
 
+.cv-report { margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: #fbfcfe; }
+.cv-report h4 { margin: 0 0 8px; font-size: .9rem; }
 .workflow-preview { border: 1px solid var(--border); border-radius: 7px; padding: 10px; background: #f8fafd; }
 .workflow-preview summary { cursor: pointer; font-size: .84rem; font-weight: 650; }
 .workflow-preview pre { max-height: 260px; overflow: auto; margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .76rem/1.5 "Cascadia Mono", Consolas, monospace; }

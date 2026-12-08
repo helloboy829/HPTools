@@ -240,6 +240,137 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(output_tokens["resource_sha256"], asset.sha256)
         self.assertEqual(output_tokens["revision"], "r1")
 
+    async def test_cv_response_limit_failure_persists_received_partial_bytes_and_incomplete_flag(
+        self,
+    ):
+        self.large_response = True
+        config = self.write_config("performance")
+        document = read_json(config)
+        document["limits"]["max_response_bytes"] = 64
+        document["limits"]["max_response_cache_bytes"] = 32
+        document["performance"]["request_count"] = 1
+        document["cv_profiles"] = {"call": {"images_pointer": "/values/image_count"}}
+        config.write_text(json.dumps(document), encoding="utf-8")
+        (self.root / "cases.jsonl").write_text(
+            json.dumps(
+                {
+                    "case_id": "cv-large-response",
+                    "values": {
+                        "question": "hello",
+                        "asset": "document.txt",
+                        "image_count": 2,
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            await execute_job(config, self.root / "workspace")
+        with RunStore(self.root / "workspace" / "runs" / "local") as store:
+            report = __import__("aiperf.reporting", fromlist=["summarize"]).summarize(
+                store
+            )
+            record = store.records()
+        cv = report["cv_metrics"]["call"]
+        self.assertEqual(cv["images"]["total"], 2)
+        self.assertGreater(cv["response_bytes"]["total"], 64)
+        self.assertEqual(cv["response_bytes"]["complete_observations"], 0)
+        self.assertEqual(cv["response_bytes"]["incomplete_observations"], 1)
+        self.assertFalse(cv["response_bytes"]["all_complete"])
+        step = record[0]["steps"][1]
+        self.assertEqual(step["error_code"], "RESPONSE_TOO_LARGE")
+        self.assertFalse(step["cv_metrics"]["response_complete"])
+
+    async def test_cv_profile_preflights_every_case_before_any_network_call(self):
+        config = self.write_config("performance")
+        document = read_json(config)
+        document["cv_profiles"] = {"call": {"images_pointer": "/values/image_count"}}
+        config.write_text(json.dumps(document), encoding="utf-8")
+        (self.root / "cases.jsonl").write_text(
+            '{"case_id":"first","values":{"question":"hello","asset":"document.txt","image_count":1}}\n'
+            '{"case_id":"second","values":{"question":"bad","asset":"document.txt","image_count":"many"}}\n',
+            encoding="utf-8",
+        )
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            with self.assertRaisesRegex(ValueError, "image_count|images"):
+                await execute_job(config, self.root / "workspace")
+        self.assertEqual(self.calls, [])
+
+    async def test_cv_profile_is_saved_on_steps_and_aggregated_in_run_summary(self):
+        self.stream_response = True
+        config = self.write_config("performance")
+        document = read_json(config)
+        document["streaming_profiles"] = {
+            "call": {
+                "model_id": "synthetic-qwen",
+                "content_event_types": ["message"],
+                "finish_event_types": ["message"],
+                "usage_event_types": ["message"],
+                "text_pointer": "/choices/0/delta/content",
+                "usage_pointer": "/usage/completion_tokens",
+                "finish_pointer": "/choices/0/finish_reason",
+                "finish_values": ["stop"],
+            }
+        }
+        document["cv_profiles"] = {
+            "call": {
+                "images_pointer": "/values/image_count",
+                "frames_pointer": "/values/frame_count",
+                "width_pointer": "/values/width",
+                "height_pointer": "/values/height",
+                "input_bytes_pointer": "/values/input_size",
+            }
+        }
+        config.write_text(json.dumps(document), encoding="utf-8")
+        (self.root / "cases.jsonl").write_text(
+            '{"case_id":"first","values":{"question":"hello","asset":"document.txt","image_count":2,"frame_count":0,"width":640,"height":480,"input_size":4096}}\n'
+            '{"case_id":"second","values":{"question":"world","asset":"document.txt","image_count":0,"frame_count":3,"width":320,"height":240,"input_size":2048}}\n',
+            encoding="utf-8",
+        )
+        document["performance"]["request_count"] = 3
+        config.write_text(json.dumps(document), encoding="utf-8")
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            summary = await execute_job(config, self.root / "workspace")
+        self.assertEqual(summary.completed_count, 3)
+        with RunStore(self.root / "workspace" / "runs" / "local") as store:
+            snapshot, _ = store.snapshot()
+            records = store.records()
+            report = __import__("aiperf.reporting", fromlist=["summarize"]).summarize(
+                store
+            )
+        self.assertEqual(
+            snapshot["cv_profiles"]["call"]["images_pointer"], "/values/image_count"
+        )
+        self.assertEqual(records[0]["steps"][1]["cv_metrics"]["pixels"], 2 * 640 * 480)
+        self.assertIn("generation", records[0]["steps"][1])
+        self.assertEqual(
+            records[0]["steps"][1]["generation"]["output_tokens"]["source"],
+            "server_usage",
+        )
+        self.assertNotIn("output_text", records[0]["steps"][1]["generation"])
+        cv = report["cv_metrics"]["call"]
+        self.assertEqual(cv["images"]["total"], 4)
+        self.assertEqual(cv["frames"]["total"], 3)
+        self.assertEqual(cv["pixels"]["total"], (4 * 640 * 480) + (3 * 320 * 240))
+        self.assertEqual(cv["input_bytes"]["total"], (2 * 4096) + 2048)
+        self.assertEqual(cv["dimensions"]["width_min"], 320)
+        self.assertEqual(cv["dimensions"]["width_max"], 640)
+        self.assertEqual(cv["dimensions"]["height_min"], 240)
+        self.assertEqual(cv["dimensions"]["height_max"], 480)
+        self.assertEqual(cv["dimensions"]["width_coverage"], 1.0)
+        self.assertEqual(cv["response_bytes"]["complete_observations"], 3)
+        self.assertIsNotNone(cv["images_per_second"])
+        self.assertIsNotNone(cv["frames_per_second"])
+        self.assertIsNotNone(cv["amortized_ms_per_image"])
+        self.assertEqual(
+            cv["visual_tokens"]["reason"], "visual_preprocessor_not_configured"
+        )
+        self.assertEqual(report["output_tokens"]["source_counts"], {"server_usage": 3})
+        self.assertNotIn("token", cv)
+
     async def test_editable_catalog_run_keeps_its_original_snapshot(self):
         config = self.write_config()
         workspace = self.root / "workspace"

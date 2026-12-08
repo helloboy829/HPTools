@@ -40,6 +40,7 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.flaky = False
         self.fail_upload = False
         self.stream_response = False
+        self.large_response = False
         self.stream_usage = True
         app = web.Application()
         app.router.add_post("/upload", self.upload)
@@ -121,6 +122,10 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         return web.json_response({"data": {"id": "remote-" + str(len(self.calls))}})
 
     async def call(self, request):
+        if self.large_response:
+            await request.read()
+            self.calls.append("large-response")
+            return web.Response(body=b"x" * 128)
         body = await request.json()
         self.calls.append(body)
         self.entered.set()
@@ -154,9 +159,10 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def transport(self, **kwargs):
+        transport_limits = kwargs.pop("limits", TransportLimits(0.5, 2, 4096, 8192, 4))
         transport = AiohttpTransport(
             target_policy=TargetPolicy((self.origin,), True),
-            limits=TransportLimits(0.5, 2, 4096, 8192, 4),
+            limits=transport_limits,
             base_url=self.origin,
             secrets=kwargs.pop("secrets", {"API_KEY": "synthetic-secret"}),
             asset_store=self.assets,

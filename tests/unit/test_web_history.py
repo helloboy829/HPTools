@@ -198,6 +198,56 @@ class WebHistoryTests(TestCase):
         self.assertEqual(performance["token_timing"]["measured_itl_sample_count"], 0)
         self.assertEqual(performance["output_tokens"]["counted_observations"], 0)
 
+    def test_cv_metrics_are_projected_without_request_or_attachment_data(self):
+        run_id = "cv-run"
+        with RunStore(self.root / "runs" / run_id) as store:
+            store.initialize(
+                {
+                    "run_id": run_id,
+                    "format": "aiperf-local-performance/1",
+                    "config": {"measurement_scope": "end_to_end"},
+                    "cv_profiles": {"infer": {"images_pointer": "/values/images"}},
+                },
+                resume=False,
+            )
+            store.start_attempt("request-1", 1)
+            store.write_step(
+                "request-1",
+                1,
+                "transaction",
+                {
+                    "duration_ms": 50,
+                    "success": True,
+                    "steps": [
+                        {
+                            "step_id": "infer",
+                            "http_status": 200,
+                            "network_attempted": True,
+                            "cv_metrics": {
+                                "images": 1,
+                                "frames": 0,
+                                "pixels": 100,
+                                "input_bytes": 20,
+                                "response_bytes": 40,
+                                "response_complete": True,
+                                "elapsed_ms": 50,
+                            },
+                        }
+                    ],
+                },
+            )
+            store.finish_attempt("request-1", 1, status="completed", error_code=None)
+            store.save_summary({"scheduled_count": 1, "elapsed_seconds": 1})
+            store.set_status("completed")
+
+        response = self.get(f"/runs/{run_id}/report")
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        self.assertEqual(report["cv_metrics"]["infer"]["images_per_second"], 1.0)
+        self.assertEqual(report["cv_metrics"]["infer"]["response_bytes"]["total"], 40)
+        self.assertEqual(report["cv_metrics"]["infer"]["visual_tokens"]["count"], None)
+        self.assertNotIn("request_body", report)
+
     def test_live_and_broken_journals_have_distinct_errors(self):
         broken = self.root / "runs" / "broken"
         broken.mkdir(parents=True)

@@ -26,6 +26,8 @@ from aiperf.assets import AssetRecord, AssetStore
 from aiperf.datasets import DatasetCatalog, iter_dataset_cases
 from aiperf.datasets.models import parse_json_pointer
 from aiperf.errors import AIperfError
+from aiperf.protocols import CVMetricProfile
+from aiperf.protocols.cv import resolve_cv_observation
 from aiperf.requests import CurlImportError, parse_curl, parse_curl_document
 from aiperf.transport import (
     AiohttpTransport,
@@ -173,12 +175,34 @@ class StreamingProfileInput(StrictModel):
     max_event_bytes: Annotated[int, Field(ge=1, le=4 * 1024 * 1024)] = 1024 * 1024
 
 
+class CVProfileInput(StrictModel):
+    images_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+    frames_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+    pixels_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+    width_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+    height_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+    input_bytes_pointer: Annotated[
+        str | None, Field(max_length=512, pattern=r"^/values/.+")
+    ] = None
+
+
 class WorkflowJobInput(StrictModel):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     test_kind: Literal["effect", "performance"]
     dataset_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
     workflow: dict
     streaming_profiles: dict[str, StreamingProfileInput] = Field(default_factory=dict)
+    cv_profiles: dict[str, CVProfileInput] = Field(default_factory=dict)
     allowed_origins: Annotated[list[str], Field(min_length=1, max_length=16)]
     authorized: bool
     base_url: Annotated[str, Field(max_length=8192)] | None = None
@@ -688,6 +712,16 @@ class RequestLab:
         try:
             workflow = decode_workflow(payload.workflow)
             steps_by_id = {step.step_id: step for step in workflow.request.steps}
+            if not set(payload.cv_profiles).issubset(steps_by_id):
+                raise ValueError("CV profiles must reference an existing workflow step")
+            if payload.cv_profiles and payload.test_kind != "performance":
+                raise ValueError("CV metrics are available only for performance runs")
+            cv_profiles = {
+                step_id: CVMetricProfile.from_document(
+                    value.model_dump(exclude_none=True)
+                )
+                for step_id, value in payload.cv_profiles.items()
+            }
             for binding in workflow.bindings:
                 step = steps_by_id[binding.step_id]
                 if binding.target_kind == "json_body":
@@ -777,6 +811,8 @@ class RequestLab:
                         record.source_format,
                         dataset_root=dataset_root,
                     ):
+                        for cv_profile in cv_profiles.values():
+                            resolve_cv_observation(case, cv_profile)
                         case_document = {"case_id": case.case_id, "values": case.values}
                         for binding in workflow.bindings:
                             if binding.target_kind != "multipart":
@@ -824,6 +860,9 @@ class RequestLab:
                     "max_cases": record.case_count,
                 },
                 "workflow": workflow_source,
+                "cv_profiles": {
+                    step_id: asdict(profile) for step_id, profile in cv_profiles.items()
+                },
                 "streaming_profiles": {
                     key: value.model_dump()
                     for key, value in payload.streaming_profiles.items()

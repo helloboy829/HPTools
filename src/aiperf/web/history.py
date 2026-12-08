@@ -135,6 +135,7 @@ class History:
             "generation_observation_count": summary["generation_observation_count"],
             "token_timing": summary["token_timing"],
             "output_tokens": summary["output_tokens"],
+            "cv_metrics": summary["cv_metrics"],
         }
 
     def event_snapshot(self, run_id: str) -> dict:

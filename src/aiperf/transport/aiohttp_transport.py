@@ -1,14 +1,14 @@
 """Single-attempt HTTP with explicit targets, asset capabilities and bounded I/O."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import ExitStack
-from dataclasses import asdict, replace
 import hashlib
 import json
 import re
 import socket
 import ssl
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import ExitStack
+from dataclasses import asdict, replace
 from time import perf_counter
 from types import MappingProxyType
 
@@ -24,7 +24,6 @@ from aiperf.transport.models import (
     TransportLimits,
 )
 from aiperf.transport.render import prepare_request
-
 
 ChunkSink = Callable[[bytes], Awaitable[None]]
 ChunkObserver = Callable[[bytes, float], Awaitable[None]]
@@ -239,13 +238,14 @@ class AiohttpTransport:
         started: float | None = None
         response_status: int | None = None
         received = 0
+        response_complete = False
 
         def failed(error: AIperfError) -> AIperfError:
             details = dict(error.details or {})
             details.update(
                 http_status=response_status,
                 received_bytes=received,
-                response_complete=False,
+                response_complete=response_complete,
             )
             if started is not None:
                 details["elapsed_ms"] = (perf_counter() - started) * 1000
@@ -335,6 +335,7 @@ class AiohttpTransport:
                                     raise TransportError(
                                         "CAPTURE_WRITE_ERROR", "response_sink_failed"
                                     ) from None
+                        response_complete = True
                         facts = HttpResponseFacts(
                             http_status=response.status,
                             headers=tuple(

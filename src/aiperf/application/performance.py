@@ -11,7 +11,8 @@ from aiperf.application.serialization import case_document, workflow_document
 from aiperf.datasets.models import DatasetCase
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
-from aiperf.protocols import GenerationProfile
+from aiperf.protocols import CVMetricProfile, GenerationProfile
+from aiperf.protocols.cv import resolve_cv_observation
 from aiperf.tokenization.estimators import GENERIC_ESTIMATOR_VERSION
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import (
@@ -99,6 +100,7 @@ class PerformanceCoordinator:
         *,
         stream_profiles: dict[str, GenerationProfile] | None = None,
         tokenizer_registry: object | None = None,
+        cv_profiles: dict[str, CVMetricProfile] | None = None,
     ) -> None:
         if not isinstance(config, PerformanceConfig):
             raise TypeError("config must be a validated PerformanceConfig")
@@ -117,6 +119,17 @@ class PerformanceCoordinator:
                 "tokenizer_registry must provide count and snapshot methods"
             )
         self.tokenizer_registry = tokenizer_registry
+        self.cv_profiles = dict(cv_profiles or {})
+        step_order = {
+            step.step_id: index for index, step in enumerate(self.spec.request.steps)
+        }
+        if not set(self.cv_profiles).issubset(step_order):
+            raise ValueError("CV profiles must reference workflow steps")
+        if any(
+            not isinstance(profile, CVMetricProfile)
+            for profile in self.cv_profiles.values()
+        ):
+            raise TypeError("cv_profiles values must be CVMetricProfile instances")
         if config.measurement_scope == "call_only":
             ids = [step.step_id for step in self.spec.request.steps]
             if (
@@ -124,6 +137,10 @@ class PerformanceCoordinator:
                 or ids.index(config.call_only_start_step) == 0
             ):
                 raise ValueError("call_only requires a business step after preparation")
+        if config.measurement_scope == "call_only" and self.cv_profiles:
+            start_order = step_order[config.call_only_start_step]
+            if any(step_order[step_id] < start_order for step_id in self.cv_profiles):
+                raise ValueError("CV profiles must be in the measured call_only scope")
 
     async def run(
         self, run_id: str, cases: tuple[DatasetCase, ...]
@@ -137,6 +154,11 @@ class PerformanceCoordinator:
         ):
             raise ValueError("cases must be a nonempty tuple of distinct cases")
         cases = deepcopy(cases)
+        # Validate every configured fact before network preflight or any send,
+        # but do not retain a second per-case copy of the entire dataset.
+        for case in cases:
+            for profile in self.cv_profiles.values():
+                resolve_cv_observation(case, profile)
         # Save hashes only: no business dataset or response bodies in this journal.
         import hashlib
 
@@ -161,6 +183,10 @@ class PerformanceCoordinator:
                 if self.tokenizer_registry is not None
                 else []
             ),
+            "cv_profiles": {
+                step_id: asdict(profile)
+                for step_id, profile in self.cv_profiles.items()
+            },
             "transport": self.transport.configuration_facts(),
         }
         await self.transport.validate_steps(self.spec.request.steps)
@@ -200,6 +226,11 @@ class PerformanceCoordinator:
                         identity=TransactionIdentity(run_id, index, case.case_id),
                         stream_profiles=self.stream_profiles,
                         tokenizer_registry=self.tokenizer_registry,
+                        cv_profiles=self.cv_profiles,
+                        cv_observations={
+                            step_id: resolve_cv_observation(case, profile)
+                            for step_id, profile in self.cv_profiles.items()
+                        },
                     )
                     result = await runner.run(
                         case,
@@ -233,6 +264,7 @@ class PerformanceCoordinator:
                                         in {
                                             "network_attempted",
                                             "generation",
+                                            "cv_metrics",
                                             "received_bytes",
                                             "elapsed_ms",
                                         }
@@ -305,6 +337,11 @@ class PerformanceCoordinator:
                 identity=identity,
                 stream_profiles=self.stream_profiles,
                 tokenizer_registry=self.tokenizer_registry,
+                cv_profiles=self.cv_profiles,
+                cv_observations={
+                    step_id: resolve_cv_observation(case, profile)
+                    for step_id, profile in self.cv_profiles.items()
+                },
             )
 
             async def measured_send(step):
@@ -345,6 +382,7 @@ class PerformanceCoordinator:
                                     "elapsed_ms",
                                     "network_attempted",
                                     "generation",
+                                    "cv_metrics",
                                 }
                             },
                         )
@@ -372,7 +410,10 @@ class PerformanceCoordinator:
                         "cycle_index": cycle,
                         "success": False,
                         "error_code": "CANCELLED",
-                        "steps": list(adapter.facts.values()),
+                        "steps": [
+                            {"step_id": step_id, **facts}
+                            for step_id, facts in adapter.facts.items()
+                        ],
                     },
                 )
                 await _disk_call(self.store.interrupt_attempt, key, 1)

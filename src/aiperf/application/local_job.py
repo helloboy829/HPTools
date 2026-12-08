@@ -21,6 +21,7 @@ from aiperf.datasets import (
 )
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
+from aiperf.protocols import CVMetricProfile
 from aiperf.tokenization.catalog import TokenizerProfileCatalog
 from aiperf.transport import AiohttpTransport, TargetPolicy, TransportLimits
 from aiperf.workflows.models import identifier, positive_number
@@ -80,6 +81,7 @@ def validate_job(config: dict):
             "dataset",
             "workflow",
             "streaming_profiles",
+            "cv_profiles",
             "target",
             "limits",
             "credential_env",
@@ -146,6 +148,17 @@ def validate_job(config: dict):
         stream_profiles[step_id] = GenerationProfile(**values)
     if config.get("test_kind") != "performance" and stream_profiles:
         raise ValueError("streaming metrics require performance mode")
+    raw_cv_profiles = config.get("cv_profiles", {})
+    if not isinstance(raw_cv_profiles, dict) or len(raw_cv_profiles) > 128:
+        raise TypeError("cv_profiles must be a bounded object")
+    if not set(raw_cv_profiles).issubset(step_ids):
+        raise ValueError("CV profiles must reference existing workflow steps")
+    cv_profiles = {
+        step_id: CVMetricProfile.from_document(raw_profile)
+        for step_id, raw_profile in raw_cv_profiles.items()
+    }
+    if config.get("test_kind") != "performance" and cv_profiles:
+        raise ValueError("CV metrics require performance mode")
     dataset = config["dataset"]
     only_keys(dataset, {"path", "dataset_id", "snapshot_run_id", "format", "max_cases"})
     maximum = dataset["max_cases"]
@@ -239,7 +252,16 @@ def validate_job(config: dict):
                 "performance cannot carry effect/retry/recovery configuration"
             )
         settings = PerformanceConfig(**config["performance"])
-    return workflow, policy, limits, settings, stream_profiles
+        if settings.measurement_scope == "call_only" and cv_profiles:
+            step_order = {
+                step.step_id: index for index, step in enumerate(workflow.request.steps)
+            }
+            start_order = step_order[settings.call_only_start_step]
+            if any(step_order[step_id] < start_order for step_id in cv_profiles):
+                raise ValueError(
+                    "CV metric profiles must be in the measured call_only scope"
+                )
+    return workflow, policy, limits, settings, stream_profiles, cv_profiles
 
 
 def load_job(path: Path, workspace: Path, *, document: dict | None = None):
@@ -248,7 +270,9 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
     path = path.resolve(strict=True)
     root = path.parent
     config = read_json(path) if document is None else document
-    workflow, policy, limits, settings, stream_profiles = validate_job(config)
+    workflow, policy, limits, settings, stream_profiles, cv_profiles = validate_job(
+        config
+    )
     target = config["target"]
     maximum = config["dataset"]["max_cases"]
     cases = []
@@ -386,6 +410,7 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
         transport,
         settings,
         stream_profiles,
+        cv_profiles,
         tokenizer_registry,
     )
 
@@ -406,6 +431,7 @@ async def execute_job(
         transport,
         settings,
         stream_profiles,
+        cv_profiles,
         tokenizer_registry,
     ) = await _disk_call(load_job, path, workspace, document=document)
     if config["test_kind"] == "performance" and resume:
@@ -509,6 +535,7 @@ async def execute_job(
                         settings,
                         stream_profiles=stream_profiles,
                         tokenizer_registry=tokenizer_registry,
+                        cv_profiles=cv_profiles,
                     ).run(config["run_id"], cases)
         except asyncio.CancelledError:
             # The coordinators handle active workers. Cover cancellations during

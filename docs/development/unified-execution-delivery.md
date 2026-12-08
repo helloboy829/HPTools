@@ -70,4 +70,12 @@ Windows “模型资源”页可登记本地 `tokenizer.json`、规范化模型�
 
 本地文本 tokenizer extra 独立于 Windows Web 基础依赖；受控外网构建可用 `pip install .[web,model-tokenizers]`，对应 Windows/Python 3.11 依赖版本见专用 requirements 文件。安装/构建本身已验证；未制作哈希化 wheelhouse，也未完成许可证/供应链审批或 Linux 依赖验证。应用不自动调用 Hub、不运行 remote code、不下载 tokenizer。离线包须由用户/运维提供已审查资源。仅统计 SSE 产生的可见输出文本；不加特殊 Token、不还原 chat template、不估输入 Prompt。CV/VLM 图片和视频仍按明确图像/帧事实统计，绝不套用此文本 tokenizer。
 
-验证：Windows 原项目开发环境全套 **339 项通过，2 项可选依赖相关跳过**；另建 Python 3.11 隔离环境，按 Web+Tokenizer 锁安装真实 `tokenizers==0.23.3` 和 Web/API 测试依赖后，全套 **339 项通过、0 跳过**，包括合成 WordLevel tokenizer 实测及 SSE→Run 报告端到端。Vue 生产构建通过。全仓 E4/E7/E9/F 检查通过；改动文件 Ruff 检查和格式检查通过（测试文件沿用了原有 `SIM117` 基线忽略）。未完成 Edge 可视验收、真实 Qwen/DS/GLM 资源/许可/准确率验收及 Linux/离线 wheelhouse 验收。
+验证：Windows 原项目开发环境全套 **360 项通过，2 项可选依赖相关跳过**；另建 Python 3.11 隔离环境，按 Web+Tokenizer 锁安装真实 `tokenizers==0.23.3` 和 Web/API 测试依赖后，全套 **360 项通过、0 跳过**，包括合成 WordLevel tokenizer 实测及 SSE→Run 报告端到端。Vue 生产构建通过。全仓 E4/E7/E9/F 检查通过；改动文件 Ruff 检查和格式检查通过（测试文件沿用了原有 `SIM117` 基线忽略）。未完成 Edge 可视验收、真实 Qwen/DS/GLM 资源/许可/准确率验收及 Linux/离线 wheelhouse 验收。
+
+## CV 图像/帧执行与历史报告（2026-12-09）
+
+工作流 performance step 可将图片数或帧数（至少一个）、总像素数 **或** 单图/单帧宽高、可选输入字节映射到 `/values/...` 的 Dataset JSON Pointer。每个用例在开始目标请求前验证全部指针都存在且为非敏感的显式整数；计数/像素/字节为非负，尺寸为正。宽高按单图/单帧尺寸解释并乘对应显式数量；同一请求图片和帧同时非零、或其图片尺寸不一致时，必须在 Dataset 显式提供总像素。CV Profile 仅 performance 可用，call_only 中不能挂在准备步骤。
+
+已尝试的 CV step 持久化显式工作量、HTTP response body 收取字节（aiohttp 自动解压后的 body 流口径）、响应完整性和 step 耗时；失败前未发送/跳过/未记录的 CV step 不加入图片/帧工作量总量，会单列 coverage、未尝试、跳过及未记录数。请求图片/s、帧/s 是本工具尝试发送的显式输入工作量率，不声称服务端处理成功吞吐；步骤平均耗时与工作量匹配的摊销耗时分列。视觉 Token 明确不可测，文本 SSE Token 指标独立保存。
+
+本批本地合成测试覆盖全数据集 preflight 无部分流量、HTTP hard-limit 部分响应、count 循环、SSE/CV 不混数、call_only 边界、取消后历史重建和 history API 投影。Windows 完整测试 **362 项通过、2 项可选依赖跳过**；隔离 Python 3.11 环境 **362 项通过**；Vue build、全仓 E4/E7/E9/F 和改动文件 Ruff 检查通过。未做 Edge 可视手工验收、真实 CV/VLM endpoint 验收、图像自动解析或预处理器/视觉 Token 验收。

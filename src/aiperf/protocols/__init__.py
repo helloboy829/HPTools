@@ -1,6 +1,13 @@
 """Protocol adapters for streaming AI and computer-vision responses."""
 
-from aiperf.protocols.cv import CVObservation, CVSummary, summarize_cv
+from aiperf.protocols.cv import (
+    CVExecutionObservation,
+    CVMetricProfile,
+    CVObservation,
+    CVSummary,
+    resolve_cv_observation,
+    summarize_cv,
+)
 from aiperf.protocols.generation import (
     GenerationProfile,
     GenerationResult,
@@ -10,6 +17,8 @@ from aiperf.protocols.generation import (
 from aiperf.protocols.sse import SSEDecoder, SSEEvent
 
 __all__ = [
+    "CVExecutionObservation",
+    "CVMetricProfile",
     "CVObservation",
     "CVSummary",
     "GenerationProfile",
@@ -18,5 +27,6 @@ __all__ = [
     "OutputTokenMetric",
     "SSEDecoder",
     "SSEEvent",
+    "resolve_cv_observation",
     "summarize_cv",
 ]

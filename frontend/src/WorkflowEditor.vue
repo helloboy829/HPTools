@@ -117,6 +117,13 @@ function addSelectedSteps() {
       streamingModelId: '',
       streamingTextPointer: '',
       streamingUsagePointer: '',
+      cvMetricsEnabled: false,
+      cvImagesPointer: '',
+      cvFramesPointer: '',
+      cvPixelsPointer: '',
+      cvWidthPointer: '',
+      cvHeightPointer: '',
+      cvInputBytesPointer: '',
       edit_error: '',
       fileUploads: {},
     })
@@ -396,6 +403,14 @@ async function saveWorkflow() {
   try {
     const allowedOrigins = origins.value
     if (!allowedOrigins.length) throw new Error('工作流至少需要一个有效的已授权目标。')
+    for (const step of steps.value.filter(item => item.cvMetricsEnabled)) {
+      const countPointer = step.cvImagesPointer.trim() || step.cvFramesPointer.trim()
+      if (!countPointer) throw new Error(`“${step.name}”的 CV 配置至少需要图片数或帧数指针。`)
+      if (Boolean(step.cvWidthPointer.trim()) !== Boolean(step.cvHeightPointer.trim())) throw new Error(`“${step.name}”的宽度和高度指针必须同时填写。`)
+      if (step.cvPixelsPointer.trim() && (step.cvWidthPointer.trim() || step.cvHeightPointer.trim())) throw new Error(`“${step.name}”的像素数与宽高只能选择一种配置。`)
+      const pointers = [step.cvImagesPointer, step.cvFramesPointer, step.cvPixelsPointer, step.cvWidthPointer, step.cvHeightPointer, step.cvInputBytesPointer].filter(Boolean)
+      if (pointers.some(pointer => !pointer.startsWith('/values/'))) throw new Error(`“${step.name}”的 CV 指针必须位于 /values/ 下。`)
+    }
     const payload = {
       name: workflowName.value.trim(),
       test_kind: testKind.value,
@@ -409,6 +424,14 @@ async function saveWorkflow() {
         usage_event_types: ['usage', 'message'],
         text_pointer: step.streamingTextPointer,
         usage_pointer: step.streamingUsagePointer || null,
+      }])) : {},
+      cv_profiles: testKind.value === 'performance' ? Object.fromEntries(steps.value.filter(step => step.cvMetricsEnabled).map(step => [step.step_id, {
+        images_pointer: step.cvImagesPointer || null,
+        frames_pointer: step.cvFramesPointer || null,
+        pixels_pointer: step.cvPixelsPointer || null,
+        width_pointer: step.cvWidthPointer || null,
+        height_pointer: step.cvHeightPointer || null,
+        input_bytes_pointer: step.cvInputBytesPointer || null,
       }])) : {},
       allowed_origins: allowedOrigins,
       authorized: authorized.value,
@@ -583,6 +606,21 @@ onMounted(() => loadDatasets())
               <label class="dataset-field"><span>生成文本 JSON Pointer（空表示事件 data 本身是文本）</span><input v-model="step.streamingTextPointer" maxlength="2048" placeholder="/choices/0/delta/content" /></label>
               <label class="dataset-field"><span>服务端输出 Token 数 JSON Pointer（可选，优先于估算）</span><input v-model="step.streamingUsagePointer" maxlength="2048" placeholder="/usage/completion_tokens" /></label>
               <p class="muted">当前按通用 SSE 事件名识别；未接入本地模型专属资源时将明确标注为估算，不会以字符数冒充精确 Token。逐 Token 间隔只有协议明确支持时才显示实测。</p>
+            </template>
+          </fieldset>
+          <fieldset v-if="testKind === 'performance'" class="cv-profile">
+            <legend>CV / 图像与视频工作量（可选）</legend>
+            <label class="dataset-field"><span><input v-model="step.cvMetricsEnabled" type="checkbox" /> 此步骤是 CV/VLM 推理步骤，使用数据集中的显式工作量字段</span></label>
+            <template v-if="step.cvMetricsEnabled">
+              <p class="muted">这里只读取数据集整数指针，不检查附件字节、不猜图片/帧数；至少填写图片数或帧数。像素可填总像素数，或按单图/单帧宽×高乘对应数量派生；宽高用于该请求内尺寸一致的图片或帧。若单次请求图片尺寸不同，或同时包含图片和视频帧，请显式提供合计像素数。输入字节也须由数据集显式提供。</p>
+              <label class="dataset-field"><span>图片数 JSON Pointer</span><input v-model="step.cvImagesPointer" maxlength="512" placeholder="/values/image_count"></label>
+              <label class="dataset-field"><span>帧数 JSON Pointer</span><input v-model="step.cvFramesPointer" maxlength="512" placeholder="/values/frame_count"></label>
+              <label class="dataset-field"><span>总像素数 JSON Pointer（与宽/高二选一）</span><input v-model="step.cvPixelsPointer" maxlength="512" placeholder="/values/total_pixels"></label>
+              <div class="extraction-row">
+                <label class="dataset-field"><span>宽度 JSON Pointer（需同时填写高度）</span><input v-model="step.cvWidthPointer" maxlength="512" placeholder="/values/width"></label>
+                <label class="dataset-field"><span>高度 JSON Pointer</span><input v-model="step.cvHeightPointer" maxlength="512" placeholder="/values/height"></label>
+              </div>
+              <label class="dataset-field"><span>输入字节数 JSON Pointer（可选）</span><input v-model="step.cvInputBytesPointer" maxlength="512" placeholder="/values/input_bytes"></label>
             </template>
           </fieldset>
           <div class="extraction-row">
