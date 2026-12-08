@@ -492,6 +492,37 @@ class WorkflowJobApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["recommendations"], [])
 
+    def test_workflow_preview_does_not_recommend_sensitive_response_sources(self):
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] == "upload"
+        ]
+        run_step = next(
+            item for item in workflow["request"]["steps"] if item["step_id"] == "run"
+        )
+        run_step["body"]["value"] = {"file_id": ""}
+
+        for source in (
+            {"source": "json", "pointer": "/data/access_token", "header_name": None},
+            {"source": "header", "pointer": "", "header_name": "Set-Cookie"},
+        ):
+            sensitive_workflow = json.loads(json.dumps(workflow))
+            sensitive_workflow["extractions"][0].update(source)
+            response = self.client.post(
+                "/api/v1/workflows/preview",
+                json={
+                    "dataset_id": self.dataset.dataset_id,
+                    "step_id": "run",
+                    "case_id": "case-1",
+                    "workflow": sensitive_workflow,
+                },
+                headers={"Origin": self.origin},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["recommendations"], [])
+
     def test_saves_validated_multistep_job_with_asset_and_secret_references(self):
         response = self.client.post(
             "/api/v1/local-jobs/from-workflow",

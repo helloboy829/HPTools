@@ -118,7 +118,16 @@ def _response_sources(workflow: WorkflowSpec, step_id: str) -> list[dict]:
     order = {step.step_id: i for i, step in enumerate(steps)}
     result = []
     for extraction in workflow.extractions:
-        if order[extraction.step_id] >= target_index or sensitive(extraction.name):
+        source_is_sensitive = sensitive(extraction.name)
+        if extraction.source == "header":
+            source_is_sensitive = source_is_sensitive or sensitive(
+                extraction.header_name or ""
+            )
+        else:
+            source_is_sensitive = source_is_sensitive or any(
+                sensitive(segment) for segment in parse_json_pointer(extraction.pointer)
+            )
+        if order[extraction.step_id] >= target_index or source_is_sensitive:
             continue
         result.append(
             {
