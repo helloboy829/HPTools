@@ -85,3 +85,6 @@ AI-PERF 是面向离线内网 AI API / AI 组件的跨平台测试工具。效�
 7. 文档中存在的冲突、缺失和需要用户确认的问题。
 
 不要一开始就生成一大坨代码。确认设计后，先搭建可运行骨架和自动化测试，再按阶段开发。不得悄悄改变本文档中的架构决策。
+
+- [Windows 工作台、数据集与效果恢复](16_WEB_WORKBENCH_AND_DATASETS.md)
+- [流式 AI、Tokenizer 估算与 CV 指标](17_STREAMING_TOKEN_AND_CV_METRICS.md)

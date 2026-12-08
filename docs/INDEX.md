@@ -34,3 +34,6 @@
 `schemas/1.2/run-policy.schema.json` 是效果重试/恢复与性能单次策略的独立草案，不构成完整的 1.2 任务/结果包协议。`examples/offline-ai-components/policies/` 提供示例参数，数值不是产品默认值。
 
 `schemas/1.3/` 是已实现的独立效果采集协议 `aiperf-capture`，附 manifest/record/attempt/step Schema；包含数据和产物，不是可执行任务包，也不代表 Worker 已交付。
+
+- [Windows 工作台、数据集与效果恢复](16_WEB_WORKBENCH_AND_DATASETS.md)
+- [流式 AI、Tokenizer 估算与 CV 指标](17_STREAMING_TOKEN_AND_CV_METRICS.md)
