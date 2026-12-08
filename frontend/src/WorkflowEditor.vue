@@ -264,16 +264,32 @@ function sourceOptions(stepIndex) {
   return options
 }
 
+function recommendationSignature(stepIndex) {
+  const step = steps.value[stepIndex]
+  return JSON.stringify({
+    datasetId: datasetId.value,
+    datasetHash: selectedDataset.value?.source_sha256 ?? '',
+    draft: step?.draft,
+    extraction: [step?.extraction_name, step?.extraction_pointer, step?.extraction_type],
+    priorExtractions: steps.value.slice(0, stepIndex).map(previous => [
+      previous.step_id, previous.extraction_name, previous.extraction_pointer, previous.extraction_type,
+    ]),
+  })
+}
+
 function recommendation(stepIndex, target) {
-  const leaf = (target.label.split(' · ').at(-1) ?? '').replace(/ \(文件\)$/, '').toLowerCase()
-  const match = (datasetPreview.value?.value_fields ?? []).find(field => field.label.toLowerCase() === leaf)
-  return match ? `dataset:${match.pointer}` : ''
+  const step = steps.value[stepIndex]
+  const preview = rendered.value[step?.step_id]
+  if (!step || !preview || preview.recommendation_signature !== recommendationSignature(stepIndex) || bindingValue(step, target)) return null
+  return (preview.recommendations ?? []).find(item =>
+    item.target_kind === target.kind &&
+    (target.kind === 'json_body' ? item.target_pointer === target.pointer : item.target_index === target.index),
+  ) ?? null
 }
 
-function applyRecommendation(step, target, value) {
-  if (value) setBinding(step, target, value)
+function applyRecommendation(step, target, suggestion) {
+  if (suggestion?.source) setBinding(step, target, suggestion.source)
 }
-
 async function uploadPart(step, partIndex, event) {
   const file = event.target.files?.[0]
   if (!file) return
@@ -297,7 +313,9 @@ async function previewStep(step) {
     if (!datasetId.value) throw new Error('请先选择数据集。')
     const workflow = buildWorkflow()
     const sampleCase = datasetPreview.value?.samples?.[0]?.case_id
-    rendered.value[step.step_id] = await request('/api/v1/workflows/preview', {
+    const stepIndex = steps.value.indexOf(step)
+    const signature = recommendationSignature(stepIndex)
+    const result = await request('/api/v1/workflows/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -307,6 +325,10 @@ async function previewStep(step) {
         workflow,
       }),
     })
+    rendered.value[step.step_id] = {
+      ...result,
+      recommendation_signature: signature,
+    }
   } catch (problem) { error.value = problem.message }
 }
 
@@ -537,14 +559,20 @@ onMounted(() => loadDatasets())
             </div>
           </div>
           <div v-if="mappingTargets(step).length" class="mapping-list">
-            <div class="detail-title"><h3>请求字段绑定</h3><span>同名项只是建议，必须手动采用</span></div>
+            <div class="detail-title"><h3>请求字段绑定</h3><span>本机规则候选；需手动采用，任务保存前校验全部用例</span></div>
             <div v-for="target in mappingTargets(step)" :key="target.key" class="mapping-row">
               <code>{{ target.label }}</code>
               <select :value="bindingValue(step,target)" @change="setBinding(step,target,$event.target.value)">
                 <option value="">使用固定草稿值</option>
                 <option v-for="option in sourceOptions(index)" :key="option.value" :value="option.value">{{ option.label }}</option>
               </select>
-              <button v-if="recommendation(index,target)" class="button" type="button" @click="applyRecommendation(step,target,recommendation(index,target))">采用同名建议</button>
+              <div v-if="recommendation(index,target)" class="mapping-suggestion">
+                <button class="button" type="button" :title="recommendation(index,target).reason"
+                  @click="applyRecommendation(step,target,recommendation(index,target))">
+                  采用{{ recommendation(index,target).confidence === 'high' ? '强匹配' : '待复核' }}建议
+                </button>
+                <span class="muted">{{ recommendation(index,target).source_label }} · {{ recommendation(index,target).reason }}</span>
+              </div>
             </div>
           </div>
           <fieldset v-if="testKind === 'performance'" class="stream-profile">
@@ -562,7 +590,7 @@ onMounted(() => loadDatasets())
             <label class="dataset-field"><span>JSON Pointer</span><input v-model="step.extraction_pointer" placeholder="/data/id" /></label>
           </div>
           <div class="dataset-actions">
-            <button class="button" type="button" :disabled="!datasetId" @click="previewStep(step)">本地渲染预览（不联网）</button>
+            <button class="button" type="button" :disabled="!datasetId" @click="previewStep(step)">本地渲染预览并获取映射建议（不联网）</button>
           </div>
           <details v-if="rendered[step.step_id]" class="workflow-preview">
             <summary>渲染后的请求样例 · {{ rendered[step.step_id].case_id }}</summary>

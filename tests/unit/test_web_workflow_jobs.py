@@ -295,6 +295,203 @@ class WorkflowJobApiTests(unittest.TestCase):
             result["unresolved_response_bindings"][0]["source_name"], "file_id"
         )
 
+    def test_workflow_preview_recommends_type_safe_unambiguous_bindings(self):
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] == "upload"
+        ]
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "run",
+                "case_id": "case-1",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        recommendations = response.json().get("recommendations")
+        self.assertEqual(
+            [
+                (item["target_pointer"], item["source"])
+                for item in (recommendations or [])
+            ],
+            [
+                ("/file_id", "response:upload:file_id"),
+                ("/question", "dataset:/values/question"),
+            ],
+        )
+        self.assertTrue(all(item["confidence"] == "high" for item in recommendations))
+        self.assertTrue(all(item["reason"] for item in recommendations))
+        self.assertEqual(response.json()["unresolved_response_bindings"], [])
+
+    def test_workflow_preview_normalizes_names_and_allows_one_source_to_multiple_targets(
+        self,
+    ):
+        from aiperf.datasets import DatasetCatalog, DatasetFormat
+
+        DatasetCatalog(Path(self.temporary.name) / "datasets").update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"user_question":"hello"}}\n',
+        )
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] == "upload"
+        ]
+        run_step = next(
+            item for item in workflow["request"]["steps"] if item["step_id"] == "run"
+        )
+        run_step["body"]["value"] = {"userQuestion": "", "question": ""}
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "run",
+                "case_id": "case-1",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        recommendations = response.json()["recommendations"]
+        self.assertEqual(
+            [
+                (item["target_pointer"], item["source"], item["match"])
+                for item in recommendations
+            ],
+            [
+                ("/userQuestion", "dataset:/values/user_question", "exact_name"),
+                ("/question", "dataset:/values/user_question", "name_segment"),
+            ],
+        )
+        self.assertEqual(
+            [item["confidence"] for item in recommendations], ["high", "review"]
+        )
+
+    def test_workflow_preview_omits_ambiguous_and_type_incompatible_suggestions(self):
+        from aiperf.datasets import DatasetCatalog, DatasetFormat
+
+        DatasetCatalog(Path(self.temporary.name) / "datasets").update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"user-question":"a","user_question":"b","count":"5"}}\n',
+        )
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] == "upload"
+        ]
+        run_step = next(
+            item for item in workflow["request"]["steps"] if item["step_id"] == "run"
+        )
+        run_step["body"]["value"] = {"userQuestion": "", "count": 0}
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "run",
+                "case_id": "case-1",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json().get("recommendations"), [])
+
+    def test_workflow_preview_requires_consistent_types_across_dataset_samples(self):
+        from aiperf.datasets import DatasetCatalog, DatasetFormat
+
+        DatasetCatalog(Path(self.temporary.name) / "datasets").update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"count":1}}\n'
+            b'{"case_id":"case-2","values":{"count":"2"}}\n',
+        )
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] == "upload"
+        ]
+        run_step = next(
+            item for item in workflow["request"]["steps"] if item["step_id"] == "run"
+        )
+        run_step["body"]["value"] = {"count": 0}
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "run",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["recommendations"], [])
+
+    def test_workflow_preview_preserves_target_indices_and_skips_sensitive_file_parts(
+        self,
+    ):
+        from aiperf.datasets import DatasetCatalog, DatasetFormat
+
+        catalog = DatasetCatalog(Path(self.temporary.name) / "datasets")
+        catalog.update(
+            self.dataset.dataset_id,
+            DatasetFormat.JSONL,
+            b'{"case_id":"case-1","values":{"question":"hello","file":"unmanaged"}}\n',
+        )
+        workflow = self.workflow()
+        workflow["bindings"] = [
+            binding for binding in workflow["bindings"] if binding["step_id"] != "run"
+        ]
+        run_step = next(
+            item for item in workflow["request"]["steps"] if item["step_id"] == "run"
+        )
+        run_step["query"] = [
+            {"name": "token", "value": "", "sensitive": True},
+            {"name": "question", "value": ""},
+        ]
+        run_step["body"] = {"kind": "none", "value": None, "parts": []}
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "run",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        recommendations = response.json()["recommendations"]
+        self.assertEqual(
+            [(item["target_kind"], item["target_index"]) for item in recommendations],
+            [("query", 1)],
+        )
+
+        workflow["bindings"] = [
+            binding
+            for binding in workflow["bindings"]
+            if binding["step_id"] != "upload"
+        ]
+        response = self.client.post(
+            "/api/v1/workflows/preview",
+            json={
+                "dataset_id": self.dataset.dataset_id,
+                "step_id": "upload",
+                "workflow": workflow,
+            },
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["recommendations"], [])
+
     def test_saves_validated_multistep_job_with_asset_and_secret_references(self):
         response = self.client.post(
             "/api/v1/local-jobs/from-workflow",

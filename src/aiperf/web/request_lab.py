@@ -38,6 +38,7 @@ from aiperf.transport.render import prepare_request
 from aiperf.workflows.binding import bind_step, select
 
 from .execution import LocalJobError
+from .mapping_recommendations import recommend_workflow_bindings
 from .request_batch import BatchInput, prepare_batch
 
 MAX_INPUT = 256 * 1024
@@ -614,16 +615,19 @@ class RequestLab:
                 root = Path(temporary).resolve()
                 path = root / ("source." + record.source_format.value)
                 path.write_bytes(source)
-                case = next(
-                    (
-                        item
-                        for item in iter_dataset_cases(
-                            path, record.source_format, dataset_root=root
-                        )
-                        if payload.case_id is None or item.case_id == payload.case_id
-                    ),
-                    None,
-                )
+                sample_cases = []
+                case = None
+                for item in iter_dataset_cases(
+                    path, record.source_format, dataset_root=root
+                ):
+                    if len(sample_cases) < 5:
+                        sample_cases.append(item)
+                    if case is None and (
+                        payload.case_id is None or item.case_id == payload.case_id
+                    ):
+                        case = item
+                    if case is not None and len(sample_cases) >= 5:
+                        break
             if case is None:
                 raise KeyError("selected dataset case is unavailable")
             step = next(
@@ -658,6 +662,9 @@ class RequestLab:
                 "step_id": step.step_id,
                 "request": sanitized_request(bound),
                 "unresolved_response_bindings": unresolved,
+                "recommendations": recommend_workflow_bindings(
+                    workflow, step.step_id, sample_cases
+                ),
                 "network_sent": False,
             }
         except KeyError:
