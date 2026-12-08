@@ -13,7 +13,14 @@ from aiohttp import web
 
 from aiperf.assets import AssetStore
 from aiperf.persistence import ResponseCapture
-from aiperf.requests import BodyKind, MultipartPart, NameValue, RequestBody, RequestStep
+from aiperf.requests import (
+    BodyKind,
+    MultipartPart,
+    NameValue,
+    RequestBody,
+    RequestSpec,
+    RequestStep,
+)
 from aiperf.transport import (
     AiohttpTransport,
     TargetPolicy,
@@ -103,6 +110,39 @@ class HttpTransportTests(unittest.IsolatedAsyncioTestCase):
             self.stream_started.set()
             await self.stream_release.wait()
             return web.Response(body=b"late")
+        if request.path == "/sse":
+            response = web.StreamResponse(
+                headers={
+                    "Content-Type": "text/event-stream",
+                    "Cache-Control": "no-cache",
+                }
+            )
+            await response.prepare(request)
+            try:
+                for event in (
+                    b": ping\n\n",
+                    b'event: message\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
+                    b'event: token\ndata: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+                    b'event: usage\ndata: {"completion_tokens":1}\n\n',
+                    b"event: done\ndata: [DONE]\n\n",
+                ):
+                    await response.write(event)
+                    await asyncio.sleep(0.01)
+                await response.write_eof()
+            except (ConnectionResetError, RuntimeError):
+                pass
+            return response
+        if request.path == "/chunks":
+            response = web.StreamResponse()
+            await response.prepare(request)
+            try:
+                for part in (b"first", b"second", b"third"):
+                    await response.write(part)
+                    await asyncio.sleep(0.025)
+                await response.write_eof()
+            except (ConnectionResetError, RuntimeError):
+                pass
+            return response
         if request.path == "/stream":
             response = web.StreamResponse()
             await response.prepare(request)
@@ -168,6 +208,91 @@ class HttpTransportTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertLessEqual(facts.response_headers_ms, facts.first_body_byte_ms)
         self.assertLessEqual(facts.first_body_byte_ms, facts.elapsed_ms)
+
+    async def test_stream_observer_receives_timestamped_chunks_while_full_body_is_consumed(
+        self,
+    ):
+        observations = []
+
+        async def observe(chunk, elapsed_ms):
+            observations.append((chunk, elapsed_ms))
+
+        facts = await self.transport(cache=3).send(
+            self.step("/chunks", method="GET"), chunk_observer=observe
+        )
+
+        self.assertEqual(facts.received_bytes, len(b"firstsecondthird"))
+        self.assertEqual(
+            b"".join(chunk for chunk, _ in observations), b"firstsecondthird"
+        )
+        self.assertGreaterEqual(len(observations), 2)
+        self.assertEqual(
+            sorted(time for _, time in observations), [time for _, time in observations]
+        )
+        self.assertTrue(
+            all(time >= facts.response_headers_ms for _, time in observations)
+        )
+        self.assertTrue(facts.body_truncated)
+
+    async def test_stream_observer_failure_is_a_safe_transport_error(self):
+        async def observe(_chunk, _elapsed_ms):
+            raise RuntimeError("must not be exposed")
+
+        with self.assertRaises(TransportError) as raised:
+            await self.transport().send(
+                self.step("/chunks", method="GET"), chunk_observer=observe
+            )
+
+        self.assertEqual(raised.exception.code, "STREAM_OBSERVER_ERROR")
+        self.assertNotIn("must not be exposed", str(raised.exception))
+
+    async def test_stream_observer_timeout_keeps_response_incomplete(self):
+        async def observe(_chunk, _elapsed_ms):
+            await asyncio.sleep(0.1)
+
+        with self.assertRaises(TransportError) as raised:
+            await self.transport(total=0.02).send(
+                self.step("/chunks", method="GET"), chunk_observer=observe
+            )
+
+        self.assertEqual(raised.exception.code, "REQUEST_TIMEOUT")
+        self.assertFalse(raised.exception.details["response_complete"])
+
+    async def test_http_workflow_attempt_records_streaming_metrics_without_body_text(
+        self,
+    ):
+        from aiperf.application.http_workflow import HttpWorkflowAttempt
+        from aiperf.protocols import GenerationProfile
+        from aiperf.workflows import TransactionIdentity, WorkflowSpec
+
+        step = self.step("/sse", method="GET")
+        spec = WorkflowSpec(RequestSpec((step,)))
+        adapter = HttpWorkflowAttempt(
+            self.transport(),
+            spec,
+            identity=TransactionIdentity("run", 1, "case"),
+            stream_profiles={
+                "one": GenerationProfile(
+                    model_id="qwen-fixture",
+                    content_event_types=("token",),
+                    usage_event_types=("usage",),
+                    finish_event_types=("done",),
+                    text_pointer="/choices/0/delta/content",
+                    usage_pointer="/completion_tokens",
+                )
+            },
+        )
+
+        result = await adapter(step)
+        generation = adapter.facts["one"]["generation"]
+
+        self.assertTrue(result.protocol_complete)
+        self.assertEqual(generation["ttft_ms"], generation["ttft_ms"])
+        self.assertGreater(generation["ttft_ms"], 0)
+        self.assertEqual(generation["output_tokens"]["source"], "server_usage")
+        self.assertEqual(generation["output_tokens"]["token_count"], 1)
+        self.assertNotIn("output_text", generation)
+        self.assertNotIn("hello", repr(generation))
 
     async def test_form_text_binary_and_none_bodies_on_wire(self):
         cases = (

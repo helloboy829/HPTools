@@ -27,6 +27,7 @@ from aiperf.transport.render import prepare_request
 
 
 ChunkSink = Callable[[bytes], Awaitable[None]]
+ChunkObserver = Callable[[bytes, float], Awaitable[None]]
 _READ_CHUNK = 64 * 1024
 
 
@@ -199,6 +200,7 @@ class AiohttpTransport:
         step: RequestStep,
         *,
         response_sink: ChunkSink | None = None,
+        chunk_observer: ChunkObserver | None = None,
         request_observer: Callable[[], None] | None = None,
     ) -> HttpResponseFacts:
         """Read to HTTP EOF, or fail explicitly; cache limits never stop the clock."""
@@ -207,6 +209,8 @@ class AiohttpTransport:
             raise TransportError("TRANSPORT_CLOSED", "transport_is_closed")
         if response_sink is not None and not callable(response_sink):
             raise TypeError("response_sink must be an async callable")
+        if chunk_observer is not None and not callable(chunk_observer):
+            raise TypeError("chunk_observer must be an async callable")
         prepared = prepare_request(
             step,
             target_policy=self._target_policy,
@@ -308,6 +312,18 @@ class AiohttpTransport:
                             )
                             if cache_left > 0:
                                 cached.extend(chunk[:cache_left])
+                            if chunk_observer is not None:
+                                try:
+                                    await chunk_observer(
+                                        bytes(chunk), (perf_counter() - started) * 1000
+                                    )
+                                except asyncio.CancelledError:
+                                    raise
+                                except Exception:
+                                    raise TransportError(
+                                        "STREAM_OBSERVER_ERROR",
+                                        "stream_observer_failed",
+                                    ) from None
                             if response_sink is not None:
                                 try:
                                     await response_sink(chunk)

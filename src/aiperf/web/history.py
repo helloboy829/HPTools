@@ -129,7 +129,12 @@ class History:
             "latency_ms": summary["latency_ms"],
             "throughput_unavailable_reason": summary["throughput_unavailable_reason"],
             "ttft_ms": summary["ttft_ms"],
+            "ttft_sample_count": summary["ttft_sample_count"],
+            "ttft_coverage": summary["ttft_coverage"],
             "ttft_unavailable_reason": summary["ttft_unavailable_reason"],
+            "generation_observation_count": summary["generation_observation_count"],
+            "token_timing": summary["token_timing"],
+            "output_tokens": summary["output_tokens"],
         }
 
     def event_snapshot(self, run_id: str) -> dict:

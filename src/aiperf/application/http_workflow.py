@@ -9,6 +9,7 @@ from aiperf.persistence import ResponseCapture
 from aiperf.persistence.budget import CaptureBudget
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore, canonical
+from aiperf.protocols import GenerationProfile, GenerationTracker
 from aiperf.requests import RequestStep
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import StepResponse, TransactionIdentity, WorkflowSpec
@@ -26,6 +27,8 @@ class HttpWorkflowAttempt:
         capture_limit_bytes: int | None = None,
         secret_literals: tuple[bytes, ...] = (),
         capture_budget: CaptureBudget | None = None,
+        stream_profiles: dict[str, GenerationProfile] | None = None,
+        tokenizer_registry=None,
     ) -> None:
         self.transport = transport
         self.spec = spec
@@ -34,6 +37,12 @@ class HttpWorkflowAttempt:
         self.capture_limit_bytes = capture_limit_bytes
         self.secret_literals = secret_literals
         self.capture_budget = capture_budget
+        self.stream_profiles = dict(stream_profiles or {})
+        self.tokenizer_registry = tokenizer_registry
+        self.generation_trackers = {
+            step_id: GenerationTracker(profile)
+            for step_id, profile in self.stream_profiles.items()
+        }
         self.facts: dict[str, dict] = {}
 
     async def _record(self, step_id: str, record: dict) -> None:
@@ -51,6 +60,23 @@ class HttpWorkflowAttempt:
         record = {"status": "running", "input": None, "output": None}
         capture = output = None
         facts = None
+        tracker = self.generation_trackers.get(step.step_id)
+        generation_result = None
+
+        async def observe_chunk(chunk: bytes, elapsed_ms: float):
+            if tracker is not None:
+                tracker.feed(chunk, elapsed_ms)
+
+        def serialized_generation():
+            nonlocal generation_result
+            if tracker is None or generation_result is not None:
+                return None
+            generation_result = tracker.finish(tokenizer=self.tokenizer_registry)
+            result = asdict(generation_result)
+            # Performance protocol facts may contain derived text counts, never
+            # the answer text itself. Effect raw bodies remain in ResponseCapture.
+            result.pop("output_text", None)
+            return result
 
         def observed():
             record["network_attempted"] = True
@@ -76,11 +102,20 @@ class HttpWorkflowAttempt:
                 )
                 async with output:
                     facts = await self.transport.send(
-                        step, response_sink=output.write, request_observer=observed
+                        step,
+                        response_sink=output.write,
+                        chunk_observer=observe_chunk if tracker is not None else None,
+                        request_observer=observed,
                     )
                 record["output"] = asdict(output.artifact)
             else:
-                facts = await self.transport.send(step, request_observer=observed)
+                facts = await self.transport.send(
+                    step,
+                    chunk_observer=observe_chunk if tracker is not None else None,
+                    request_observer=observed,
+                )
+            if tracker is not None:
+                record["generation"] = serialized_generation()
             record.update(
                 status="completed",
                 http_status=facts.http_status,
@@ -103,14 +138,25 @@ class HttpWorkflowAttempt:
             # of replacing it with an extraction error before status evaluation.
             needs_json = needs_json and facts.http_status in allowed
             body = facts.json_body() if needs_json else None
+            protocol_complete = facts.response_complete and (
+                generation_result is None or generation_result.protocol_complete
+            )
             return StepResponse(
                 facts.http_status,
                 facts.headers,
                 body,
-                facts.response_complete,
+                protocol_complete,
+                error_code=(
+                    generation_result.protocol_error
+                    if generation_result is not None
+                    and not generation_result.protocol_complete
+                    else None
+                ),
                 json_available=needs_json,
             )
         except BaseException as error:
+            if tracker is not None:
+                record["generation"] = serialized_generation()
             if capture is not None and capture.artifact is not None:
                 record["input"] = asdict(capture.artifact)
             if output is not None and output.artifact is not None:

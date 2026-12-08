@@ -192,6 +192,11 @@ class WebHistoryTests(TestCase):
         self.assertEqual(performance["transactions_per_second"], 1.5)
         self.assertEqual(performance["measurement_scope"], "call_only")
         self.assertIsNone(performance["ttft_ms"])
+        self.assertEqual(performance["ttft_sample_count"], 0)
+        self.assertEqual(performance["ttft_coverage"], 0.0)
+        self.assertEqual(performance["generation_observation_count"], 0)
+        self.assertEqual(performance["token_timing"]["measured_itl_sample_count"], 0)
+        self.assertEqual(performance["output_tokens"]["counted_observations"], 0)
 
     def test_live_and_broken_journals_have_distinct_errors(self):
         broken = self.root / "runs" / "broken"

@@ -105,6 +105,14 @@ def summarize(store: RunStore) -> dict:
     preparation_errors = Counter()
     preparation_cases = 0
     preparation_http = http = received = 0
+    generation_observations = ttft_samples = 0
+    ttft_total_ms = 0.0
+    estimated_tpot_total_ms = measured_itl_total_ms = 0.0
+    estimated_tpot_samples = measured_itl_samples = 0
+    output_token_source_counts = Counter()
+    output_token_count_total = 0
+    output_token_estimate_low = output_token_estimate_high = 0
+    output_token_estimate_range_samples = 0
     try:
         db.execute("CREATE TABLE samples (case_id TEXT, duration REAL)")
         for record in store.iter_records():
@@ -135,6 +143,65 @@ def summarize(store: RunStore) -> dict:
                     (record.get("source_case_id"), duration),
                 )
             for step in record.get("steps", []):
+                generation = step.get("generation")
+                if isinstance(generation, dict):
+                    generation_observations += 1
+                    ttft = generation.get("ttft_ms")
+                    if (
+                        type(ttft) in (int, float)
+                        and isfinite(ttft)
+                        and ttft >= 0
+                    ):
+                        ttft_samples += 1
+                        ttft_total_ms += ttft
+                    tpot = generation.get("estimated_tpot_ms")
+                    if (
+                        type(tpot) in (int, float)
+                        and isfinite(tpot)
+                        and tpot >= 0
+                    ):
+                        estimated_tpot_samples += 1
+                        estimated_tpot_total_ms += tpot
+                    measured_intervals = generation.get(
+                        "measured_token_intervals_ms"
+                    )
+                    if isinstance(measured_intervals, list):
+                        for interval in measured_intervals:
+                            if (
+                                type(interval) in (int, float)
+                                and isfinite(interval)
+                                and interval >= 0
+                            ):
+                                measured_itl_samples += 1
+                                measured_itl_total_ms += interval
+                    output_tokens = generation.get("output_tokens")
+                    if isinstance(output_tokens, dict):
+                        token_count = output_tokens.get("token_count")
+                        source = output_tokens.get("source")
+                        if (
+                            type(token_count) is int
+                            and token_count >= 0
+                            and isinstance(source, str)
+                            and source
+                        ):
+                            output_token_source_counts[source] += 1
+                            output_token_count_total += token_count
+                            low = output_tokens.get("low_tokens")
+                            high = output_tokens.get("high_tokens")
+                            if (
+                                type(low) is int
+                                and type(high) is int
+                                and 0 <= low <= token_count <= high
+                            ):
+                                pass
+                            elif output_tokens.get("exact") is True:
+                                low = high = token_count
+                            else:
+                                low = high = None
+                            if low is not None:
+                                output_token_estimate_low += low
+                                output_token_estimate_high += high
+                                output_token_estimate_range_samples += 1
                 http += bool(
                     step.get("network_attempted", step.get("http_status") is not None)
                 )
@@ -213,8 +280,43 @@ def summarize(store: RunStore) -> dict:
             throughput_unavailable_reason=None
             if elapsed
             else "continuous_timing_not_persisted",
-            ttft_ms=None,
-            ttft_unavailable_reason="protocol_adapter_not_configured",
+            ttft_ms=(ttft_total_ms / ttft_samples) if ttft_samples else None,
+            ttft_sample_count=ttft_samples,
+            ttft_coverage=(ttft_samples / generation_observations)
+            if generation_observations
+            else 0.0,
+            ttft_unavailable_reason=(
+                None
+                if ttft_samples == generation_observations and ttft_samples > 0
+                else "protocol_adapter_not_configured"
+                if generation_observations == 0
+                else "generation_content_timing_incomplete"
+            ),
+            generation_observation_count=generation_observations,
+            token_timing={
+                "estimated_tpot_sample_count": estimated_tpot_samples,
+                "estimated_tpot_mean_ms": (
+                    estimated_tpot_total_ms / estimated_tpot_samples
+                    if estimated_tpot_samples
+                    else None
+                ),
+                "measured_itl_sample_count": measured_itl_samples,
+                "measured_itl_mean_ms": (
+                    measured_itl_total_ms / measured_itl_samples
+                    if measured_itl_samples
+                    else None
+                ),
+            },
+            output_tokens={
+                "counted_observations": sum(output_token_source_counts.values()),
+                "source_counts": dict(output_token_source_counts),
+                "reported_count_sum": output_token_count_total,
+                "estimate_range_sum": {
+                    "samples": output_token_estimate_range_samples,
+                    "low": output_token_estimate_low,
+                    "high": output_token_estimate_high,
+                },
+            },
         )
         return result
     except sqlite3.Error:
