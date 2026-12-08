@@ -9,9 +9,10 @@ from aiperf.application.http_workflow import HttpWorkflowAttempt
 from aiperf.application.policies import RetryPolicy
 from aiperf.application.serialization import case_document, workflow_document
 from aiperf.datasets.models import DatasetCase
-from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.budget import CaptureBudget
+from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore, RunStoreError, canonical
+from aiperf.protocols import GenerationProfile
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import TransactionIdentity, WorkflowRunner, WorkflowSpec
 from aiperf.workflows.models import identifier, positive_number
@@ -45,6 +46,7 @@ class EffectCoordinator:
         concurrency: int = 1,
         secret_literals: tuple[bytes, ...] = (),
         max_capture_bytes: int | None = None,
+        stream_profiles: dict[str, GenerationProfile] | None = None,
     ) -> None:
         if not isinstance(retry, RetryPolicy):
             raise TypeError("retry must be a RetryPolicy")
@@ -54,6 +56,7 @@ class EffectCoordinator:
         if type(capture_limit_bytes) is not int or capture_limit_bytes < 1:
             raise ValueError("capture limit must be a positive integer")
         self.spec = deepcopy(spec)
+        self.stream_profiles = dict(stream_profiles or {})
         self.transport = transport
         self.store = store
         self.retry = retry
@@ -96,6 +99,9 @@ class EffectCoordinator:
             "format": "aiperf-local-effect/1",
             "run_id": run_id,
             "workflow": workflow_document(self.spec),
+            "streaming_profiles": {
+                key: asdict(value) for key, value in self.stream_profiles.items()
+            },
             "cases": [case_document(c) for c in cases],
             "retry": asdict(self.retry),
             "transaction_timeout_seconds": self.timeout,
@@ -206,6 +212,7 @@ class EffectCoordinator:
                 self.transport,
                 self.spec,
                 identity=identity,
+                stream_profiles=self.stream_profiles,
                 store=self.store,
                 capture_limit_bytes=self.capture_limit,
                 secret_literals=self.secrets,

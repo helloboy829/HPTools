@@ -6,7 +6,7 @@
 
 AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」支持单条 cURL 导入、编辑、试发，以及从 CSV、JSON 或 JSONL 数据为单步骤 JSON 正文显式绑定字段并保存批量任务。效果任务可按 JSON 响应字段识别业务失败。页面多步骤编排、SSE/AI 指标、可执行任务/结果包与 Linux Worker 仍待开发。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」支持单条 cURL 导入、编辑、试发，以及从 CSV、JSON 或 JSONL 数据为单步骤 JSON 正文显式绑定字段并保存批量任务。效果任务可按 JSON 响应字段识别业务失败。页面已支持多步骤编排与 SSE 流式 Profile 配置；性能 Run 可呈现 TTFT、Token 计数来源/估算范围、生成窗 Token/s 和不可测原因。Profile 按步骤进入任务及 Run 快照。真实内网协议、模型 tokenizer 资源与 CV 专属视觉预处理仍需按已验证接口/离线资产适配；可执行任务/结果包与 Linux Worker 仍待开发。
 
 ## 文档入口
 

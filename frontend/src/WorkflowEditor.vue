@@ -113,6 +113,10 @@ function addSelectedSteps() {
       extraction_name: '',
       extraction_pointer: '',
       extraction_type: 'string',
+      streamingEnabled: false,
+      streamingModelId: '',
+      streamingTextPointer: '',
+      streamingUsagePointer: '',
       edit_error: '',
       fileUploads: {},
     })
@@ -375,6 +379,15 @@ async function saveWorkflow() {
       test_kind: testKind.value,
       dataset_id: datasetId.value,
       workflow: buildWorkflow(),
+      streaming_profiles: testKind.value === 'performance' ? Object.fromEntries(steps.value.filter(step => step.streamingEnabled).map(step => [step.step_id, {
+        model_id: step.streamingModelId || null,
+        content_event_types: ['message', 'token', 'content', 'delta'],
+        finish_event_types: ['done', 'finish', 'completed'],
+        error_event_types: ['error'],
+        usage_event_types: ['usage', 'message'],
+        text_pointer: step.streamingTextPointer,
+        usage_pointer: step.streamingUsagePointer || null,
+      }])) : {},
       allowed_origins: allowedOrigins,
       authorized: authorized.value,
       base_url: targetBaseUrl.value || null,
@@ -534,6 +547,16 @@ onMounted(() => loadDatasets())
               <button v-if="recommendation(index,target)" class="button" type="button" @click="applyRecommendation(step,target,recommendation(index,target))">采用同名建议</button>
             </div>
           </div>
+          <fieldset v-if="testKind === 'performance'" class="stream-profile">
+            <legend>流式 AI 指标（SSE）</legend>
+            <label class="dataset-field"><span><input v-model="step.streamingEnabled" type="checkbox" /> 此步骤返回 SSE 生成内容</span></label>
+            <template v-if="step.streamingEnabled">
+              <label class="dataset-field"><span>模型标识（记录在运行配置，便于解释 Token 来源）</span><input v-model="step.streamingModelId" maxlength="256" placeholder="例如 qwen3-8b-local" /></label>
+              <label class="dataset-field"><span>生成文本 JSON Pointer（空表示事件 data 本身是文本）</span><input v-model="step.streamingTextPointer" maxlength="2048" placeholder="/choices/0/delta/content" /></label>
+              <label class="dataset-field"><span>服务端输出 Token 数 JSON Pointer（可选，优先于估算）</span><input v-model="step.streamingUsagePointer" maxlength="2048" placeholder="/usage/completion_tokens" /></label>
+              <p class="muted">当前按通用 SSE 事件名识别；未接入本地模型专属资源时将明确标注为估算，不会以字符数冒充精确 Token。逐 Token 间隔只有协议明确支持时才显示实测。</p>
+            </template>
+          </fieldset>
           <div class="extraction-row">
             <label class="dataset-field"><span>响应提取名（上传 ID 等）</span><input v-model="step.extraction_name" placeholder="file_id" /></label>
             <label class="dataset-field"><span>JSON Pointer</span><input v-model="step.extraction_pointer" placeholder="/data/id" /></label>

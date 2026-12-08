@@ -16,16 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, Validat
 from starlette.requests import ClientDisconnect
 
 from aiperf.application.local_job import validate_job
-from aiperf.assets import AssetRecord, AssetStore
-from aiperf.datasets import DatasetCatalog, iter_dataset_cases
-from aiperf.datasets.models import parse_json_pointer
-from aiperf.errors import AIperfError
 from aiperf.application.serialization import (
     decode_workflow,
     sanitized_request,
     sensitive,
     workflow_document,
 )
+from aiperf.assets import AssetRecord, AssetStore
+from aiperf.datasets import DatasetCatalog, iter_dataset_cases
+from aiperf.datasets.models import parse_json_pointer
+from aiperf.errors import AIperfError
 from aiperf.requests import CurlImportError, parse_curl, parse_curl_document
 from aiperf.transport import (
     AiohttpTransport,
@@ -148,11 +148,36 @@ class WorkflowPreviewInput(StrictModel):
     workflow: dict
 
 
+class StreamingProfileInput(StrictModel):
+    model_id: Annotated[str | None, Field(max_length=256)] = None
+    content_event_types: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=128)]], Field(max_length=32)
+    ] = Field(default_factory=lambda: ["message", "token", "content", "delta"])
+    finish_event_types: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=128)]], Field(max_length=32)
+    ] = Field(default_factory=lambda: ["done", "finish", "completed"])
+    error_event_types: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=128)]], Field(max_length=32)
+    ] = Field(default_factory=lambda: ["error"])
+    usage_event_types: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=128)]], Field(max_length=32)
+    ] = Field(default_factory=lambda: ["usage"])
+    text_pointer: Annotated[str, Field(max_length=2048)] = ""
+    usage_pointer: Annotated[str | None, Field(max_length=2048)] = None
+    finish_pointer: Annotated[str | None, Field(max_length=2048)] = None
+    finish_values: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=128)]], Field(max_length=32)
+    ] = Field(default_factory=list)
+    one_token_per_content_event: bool = False
+    max_event_bytes: Annotated[int, Field(ge=1, le=4 * 1024 * 1024)] = 1024 * 1024
+
+
 class WorkflowJobInput(StrictModel):
     name: Annotated[str, Field(min_length=1, max_length=200)]
     test_kind: Literal["effect", "performance"]
     dataset_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
     workflow: dict
+    streaming_profiles: dict[str, StreamingProfileInput] = Field(default_factory=dict)
     allowed_origins: Annotated[list[str], Field(min_length=1, max_length=16)]
     authorized: bool
     base_url: Annotated[str, Field(max_length=8192)] | None = None
@@ -687,6 +712,13 @@ class RequestLab:
                 if sensitive(target_name):
                     raise ValueError("dataset bindings cannot set credential fields")
             workflow_source = workflow_document(workflow)
+            step_ids = {step.step_id for step in workflow.request.steps}
+            if not set(payload.streaming_profiles).issubset(step_ids):
+                raise ValueError("streaming profiles must reference workflow steps")
+            if payload.test_kind != "performance" and payload.streaming_profiles:
+                raise ValueError(
+                    "streaming metrics are currently supported for performance runs"
+                )
             catalog = DatasetCatalog(self.workspace / "datasets")
             record = catalog.get(payload.dataset_id)
             catalog.read_source(record.dataset_id)
@@ -785,6 +817,10 @@ class RequestLab:
                     "max_cases": record.case_count,
                 },
                 "workflow": workflow_source,
+                "streaming_profiles": {
+                    key: value.model_dump()
+                    for key, value in payload.streaming_profiles.items()
+                },
                 "target": {
                     "allowed_origins": list(payload.allowed_origins),
                     "authorization_acknowledged": True,

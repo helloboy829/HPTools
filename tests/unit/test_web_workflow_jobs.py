@@ -1,10 +1,10 @@
+import asyncio
+import json
+import unittest
+from dataclasses import asdict
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import asyncio
-from dataclasses import asdict
-import json
-import unittest
 from unittest.mock import patch
 
 WEB_API_INSTALLED = all(find_spec(name) for name in ("fastapi", "uvicorn", "httpx"))
@@ -318,7 +318,7 @@ class WorkflowJobApiTests(unittest.TestCase):
         self.assertNotIn("synthetic-secret", job_path.read_text(encoding="utf-8"))
         from aiperf.application.local_job import load_job
 
-        _config, cases, _workflow, transport, _settings = load_job(
+        _config, cases, _workflow, transport, _settings, _profiles = load_job(
             job_path, Path(self.temporary.name)
         )
         self.assertEqual(cases[0].case_id, "case-1")
@@ -424,6 +424,45 @@ class WorkflowJobApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.get("/api/v1/local-jobs").json()["items"], [])
+
+    def test_saves_and_validates_step_streaming_profile(self):
+        payload = self.payload(test_kind="performance")
+        payload["streaming_profiles"] = {
+            "run": {
+                "model_id": "qwen-local",
+                "content_event_types": ["message"],
+                "finish_event_types": ["message"],
+                "error_event_types": ["error"],
+                "usage_event_types": ["message"],
+                "text_pointer": "/choices/0/delta/content",
+                "usage_pointer": "/usage/completion_tokens",
+                "finish_pointer": "/choices/0/finish_reason",
+                "finish_values": ["stop"],
+                "one_token_per_content_event": False,
+            }
+        }
+        response = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json=payload,
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        job = json.loads(
+            (Path(self.temporary.name) / "jobs" / response.json()["file"]).read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(job["streaming_profiles"]["run"]["model_id"], "qwen-local")
+
+    def test_rejects_streaming_profile_for_unknown_step(self):
+        payload = self.payload(test_kind="performance")
+        payload["streaming_profiles"] = {"missing": {"model_id": "unknown"}}
+        response = self.client.post(
+            "/api/v1/local-jobs/from-workflow",
+            json=payload,
+            headers={"Origin": self.origin},
+        )
+        self.assertEqual(response.status_code, 422)
 
     def test_job_creation_requires_explicit_target_authorization(self):
         response = self.client.post(

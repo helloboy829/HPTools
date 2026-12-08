@@ -1,8 +1,8 @@
 """Configured SSE-to-generation facts; never infer model semantics from names."""
 
-from dataclasses import dataclass
 import json
 import math
+from dataclasses import dataclass
 
 from aiperf.datasets.models import parse_json_pointer
 from aiperf.protocols.sse import SSEDecoder, SSEEvent
@@ -112,18 +112,22 @@ class GenerationTracker:
 
     def _consume_events(self, events: tuple[SSEEvent, ...], elapsed_ms: float) -> None:
         for event in events:
-            if event.event in self.profile.error_event_types:
+            # The SSE protocol defaults an omitted `event:` field to `message`.
+            # Normalize here so profiles can describe ordinary OpenAI-style
+            # `data:` frames without requiring a nonstandard explicit field.
+            event_type = event.event or "message"
+            if event_type in self.profile.error_event_types:
                 self._error = "SSE_ERROR_EVENT"
                 continue
             payload = self._payload(event.data)
             if (
-                event.event in self.profile.usage_event_types
+                event_type in self.profile.usage_event_types
                 and self.profile.usage_pointer is not None
             ):
                 value = self._select(payload, self.profile.usage_pointer)
                 if type(value) is int and value >= 0:
                     self._usage = value
-            if event.event in self.profile.content_event_types:
+            if event_type in self.profile.content_event_types:
                 content = self._select(payload, self.profile.text_pointer)
                 if isinstance(content, str) and content:
                     self._parts.append(content)
@@ -132,13 +136,13 @@ class GenerationTracker:
                     if self._last_content_time is not None:
                         self._content_times.append(elapsed_ms - self._last_content_time)
                     self._last_content_time = elapsed_ms
-            if event.event in self.profile.finish_event_types:
+            if event_type in self.profile.finish_event_types:
                 self._complete = True
             if self.profile.finish_pointer is not None and self.profile.finish_values:
                 finish = self._select(payload, self.profile.finish_pointer)
                 if isinstance(finish, str) and finish in self.profile.finish_values:
                     self._complete = True
-            if event.event == "message" and event.data == "[DONE]":
+            if event_type == "message" and event.data == "[DONE]":
                 self._complete = True
                 if self._parts and self._parts[-1] == "[DONE]":
                     self._parts.pop()

@@ -48,6 +48,70 @@ class PerformanceExecutionTests(unittest.IsolatedAsyncioTestCase):
                     self.spec, self.transport(), store, config
                 ).run("perf", self.cases())
 
+    async def test_streaming_profiles_are_injected_and_bound_to_run_snapshot(self):
+        from aiperf.protocols import GenerationProfile
+
+        profile = GenerationProfile(
+            model_id="qwen-local",
+            text_pointer="/choices/0/delta/content",
+            usage_pointer="/usage/completion_tokens",
+        )
+        config = PerformanceConfig(1, 2, 2, request_count=1)
+        with RunStore(self.root / "perf") as store:
+            coordinator = PerformanceCoordinator(
+                self.spec,
+                self.transport(),
+                store,
+                config,
+                stream_profiles={"call": profile},
+            )
+            await coordinator.run("perf", self.cases(1))
+            snapshot, _ = store.snapshot()
+            self.assertEqual(
+                snapshot["streaming_profiles"]["call"]["model_id"], "qwen-local"
+            )
+            self.assertEqual(
+                snapshot["streaming_profiles"]["call"]["usage_pointer"],
+                "/usage/completion_tokens",
+            )
+
+    async def test_profile_flows_through_real_sse_execution_into_report(self):
+        from aiperf.protocols import GenerationProfile
+        from aiperf.reporting import summarize
+
+        self.stream_response = True
+        profile = GenerationProfile(
+            model_id="synthetic-qwen",
+            content_event_types=("message",),
+            finish_event_types=("message",),
+            usage_event_types=("message",),
+            text_pointer="/choices/0/delta/content",
+            usage_pointer="/usage/completion_tokens",
+            finish_pointer="/choices/0/finish_reason",
+            finish_values=("stop",),
+        )
+        config = PerformanceConfig(1, 2, 2, request_count=1)
+        with RunStore(self.root / "perf") as store:
+            await PerformanceCoordinator(
+                self.spec,
+                self.transport(),
+                store,
+                config,
+                stream_profiles={"call": profile},
+            ).run("perf", self.cases(1))
+            record = store.records()[0]
+            generation = record["steps"][1]["generation"]
+            self.assertTrue(generation["protocol_complete"])
+            self.assertNotIn("output_text", generation)
+            self.assertIsNotNone(generation["ttft_ms"])
+            self.assertEqual(generation["output_tokens"]["token_count"], 2)
+            self.assertEqual(generation["output_tokens"]["source"], "server_usage")
+            report = summarize(store)
+            self.assertEqual(report["generation_observation_count"], 1)
+            self.assertEqual(
+                report["output_tokens"]["source_counts"], {"server_usage": 1}
+            )
+
     async def test_coordinator_rejects_effect_business_rules_before_sending(self):
         spec = replace(
             self.spec,

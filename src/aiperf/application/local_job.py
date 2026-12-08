@@ -78,6 +78,7 @@ def validate_job(config: dict):
             "run_id",
             "dataset",
             "workflow",
+            "streaming_profiles",
             "target",
             "limits",
             "credential_env",
@@ -103,6 +104,47 @@ def validate_job(config: dict):
         raise ValueError("unsupported local execution format or mode")
     identifier(config["run_id"])
     workflow = decode_workflow(config["workflow"])
+    from aiperf.protocols import GenerationProfile
+
+    raw_profiles = config.get("streaming_profiles", {})
+    if not isinstance(raw_profiles, dict):
+        raise TypeError("streaming_profiles must be an object")
+    step_ids = {step.step_id for step in workflow.request.steps}
+    if not set(raw_profiles).issubset(step_ids):
+        raise ValueError("streaming profiles must reference workflow steps")
+    stream_profiles = {}
+    for step_id, raw in raw_profiles.items():
+        if not isinstance(raw, dict):
+            raise TypeError("streaming profile must be an object")
+        only_keys(
+            raw,
+            {
+                "model_id",
+                "content_event_types",
+                "finish_event_types",
+                "error_event_types",
+                "usage_event_types",
+                "text_pointer",
+                "usage_pointer",
+                "finish_pointer",
+                "finish_values",
+                "one_token_per_content_event",
+                "max_event_bytes",
+            },
+        )
+        values = dict(raw)
+        for key in (
+            "content_event_types",
+            "finish_event_types",
+            "error_event_types",
+            "usage_event_types",
+            "finish_values",
+        ):
+            if key in values:
+                values[key] = tuple(values[key])
+        stream_profiles[step_id] = GenerationProfile(**values)
+    if config.get("test_kind") != "performance" and stream_profiles:
+        raise ValueError("streaming metrics require performance mode")
     dataset = config["dataset"]
     only_keys(dataset, {"path", "dataset_id", "snapshot_run_id", "format", "max_cases"})
     maximum = dataset["max_cases"]
@@ -196,7 +238,7 @@ def validate_job(config: dict):
                 "performance cannot carry effect/retry/recovery configuration"
             )
         settings = PerformanceConfig(**config["performance"])
-    return workflow, policy, limits, settings
+    return workflow, policy, limits, settings, stream_profiles
 
 
 def load_job(path: Path, workspace: Path, *, document: dict | None = None):
@@ -205,7 +247,7 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
     path = path.resolve(strict=True)
     root = path.parent
     config = read_json(path) if document is None else document
-    workflow, policy, limits, settings = validate_job(config)
+    workflow, policy, limits, settings, stream_profiles = validate_job(config)
     target = config["target"]
     maximum = config["dataset"]["max_cases"]
     cases = []
@@ -328,7 +370,7 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
         assets=assets,
         ssl_context=ssl_context,
     )
-    return config, tuple(cases), workflow, transport, settings
+    return config, tuple(cases), workflow, transport, settings, stream_profiles
 
 
 async def execute_job(
@@ -340,7 +382,7 @@ async def execute_job(
     case_ids: tuple[str, ...] | None = None,
     document: dict | None = None,
 ):
-    config, cases, workflow, transport, settings = await _disk_call(
+    config, cases, workflow, transport, settings, stream_profiles = await _disk_call(
         load_job, path, workspace, document=document
     )
     if config["test_kind"] == "performance" and resume:
@@ -430,11 +472,19 @@ async def execute_job(
             async with transport:
                 if config["test_kind"] == "effect":
                     summary = await EffectCoordinator(
-                        workflow, transport, store, **settings
+                        workflow,
+                        transport,
+                        store,
+                        stream_profiles=stream_profiles,
+                        **settings,
                     ).run(config["run_id"], cases, resume=resume, lineage=lineage)
                 else:
                     summary = await PerformanceCoordinator(
-                        workflow, transport, store, settings
+                        workflow,
+                        transport,
+                        store,
+                        settings,
+                        stream_profiles=stream_profiles,
                     ).run(config["run_id"], cases)
         except asyncio.CancelledError:
             # The coordinators handle active workers. Cover cancellations during

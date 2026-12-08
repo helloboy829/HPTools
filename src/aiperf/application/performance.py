@@ -11,6 +11,7 @@ from aiperf.application.serialization import case_document, workflow_document
 from aiperf.datasets.models import DatasetCase
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
+from aiperf.protocols import GenerationProfile
 from aiperf.transport import AiohttpTransport
 from aiperf.workflows import (
     TransactionIdentity,
@@ -94,6 +95,8 @@ class PerformanceCoordinator:
         transport: AiohttpTransport,
         store: RunStore,
         config: PerformanceConfig,
+        *,
+        stream_profiles: dict[str, GenerationProfile] | None = None,
     ) -> None:
         if not isinstance(config, PerformanceConfig):
             raise TypeError("config must be a validated PerformanceConfig")
@@ -103,6 +106,7 @@ class PerformanceCoordinator:
         self.transport = transport
         self.store = store
         self.config = config
+        self.stream_profiles = dict(stream_profiles or {})
         if config.measurement_scope == "call_only":
             ids = [step.step_id for step in self.spec.request.steps]
             if (
@@ -138,6 +142,9 @@ class PerformanceCoordinator:
                 canonical([case_document(c) for c in cases])
             ).hexdigest(),
             "config": asdict(self.config),
+            "streaming_profiles": {
+                key: asdict(value) for key, value in self.stream_profiles.items()
+            },
             "transport": self.transport.configuration_facts(),
         }
         await self.transport.validate_steps(self.spec.request.steps)
@@ -175,6 +182,7 @@ class PerformanceCoordinator:
                         self.transport,
                         self.spec,
                         identity=TransactionIdentity(run_id, index, case.case_id),
+                        stream_profiles=self.stream_profiles,
                     )
                     result = await runner.run(
                         case,
@@ -207,6 +215,7 @@ class PerformanceCoordinator:
                                         if k
                                         in {
                                             "network_attempted",
+                                            "generation",
                                             "received_bytes",
                                             "elapsed_ms",
                                         }
@@ -273,7 +282,12 @@ class PerformanceCoordinator:
             cycle = (index - 1) // len(cases)
             key = f"request-{index}"
             identity = TransactionIdentity(run_id, index, case.case_id, cycle)
-            adapter = HttpWorkflowAttempt(self.transport, self.spec, identity=identity)
+            adapter = HttpWorkflowAttempt(
+                self.transport,
+                self.spec,
+                identity=identity,
+                stream_profiles=self.stream_profiles,
+            )
 
             async def measured_send(step):
                 if expires_at is not None and perf_counter() >= expires_at:
@@ -312,6 +326,7 @@ class PerformanceCoordinator:
                                     "response_complete",
                                     "elapsed_ms",
                                     "network_attempted",
+                                    "generation",
                                 }
                             },
                         )

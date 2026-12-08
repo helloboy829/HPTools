@@ -1,8 +1,8 @@
 """Rebuild reports from durable facts; business response files are never read."""
 
+import sqlite3
 from collections import Counter
 from math import ceil, isfinite
-import sqlite3
 
 from aiperf.persistence.run_store import RunStore, RunStoreError
 
@@ -113,6 +113,9 @@ def summarize(store: RunStore) -> dict:
     output_token_count_total = 0
     output_token_estimate_low = output_token_estimate_high = 0
     output_token_estimate_range_samples = 0
+    generation_duration_total_ms = 0.0
+    token_rate_observations = 0
+    token_rate_count_total = 0
     try:
         db.execute("CREATE TABLE samples (case_id TEXT, duration REAL)")
         for record in store.iter_records():
@@ -147,24 +150,14 @@ def summarize(store: RunStore) -> dict:
                 if isinstance(generation, dict):
                     generation_observations += 1
                     ttft = generation.get("ttft_ms")
-                    if (
-                        type(ttft) in (int, float)
-                        and isfinite(ttft)
-                        and ttft >= 0
-                    ):
+                    if type(ttft) in (int, float) and isfinite(ttft) and ttft >= 0:
                         ttft_samples += 1
                         ttft_total_ms += ttft
                     tpot = generation.get("estimated_tpot_ms")
-                    if (
-                        type(tpot) in (int, float)
-                        and isfinite(tpot)
-                        and tpot >= 0
-                    ):
+                    if type(tpot) in (int, float) and isfinite(tpot) and tpot >= 0:
                         estimated_tpot_samples += 1
                         estimated_tpot_total_ms += tpot
-                    measured_intervals = generation.get(
-                        "measured_token_intervals_ms"
-                    )
+                    measured_intervals = generation.get("measured_token_intervals_ms")
                     if isinstance(measured_intervals, list):
                         for interval in measured_intervals:
                             if (
@@ -174,6 +167,19 @@ def summarize(store: RunStore) -> dict:
                             ):
                                 measured_itl_samples += 1
                                 measured_itl_total_ms += interval
+                    generation_duration = generation.get("generation_duration_ms")
+                    if (
+                        type(generation_duration) in (int, float)
+                        and isfinite(generation_duration)
+                        and generation_duration > 0
+                    ):
+                        generation_duration_total_ms += generation_duration
+                        token_rate_observations += 1
+                        generation_tokens = generation.get("output_tokens")
+                        if isinstance(generation_tokens, dict):
+                            rate_count = generation_tokens.get("token_count")
+                            if type(rate_count) is int and rate_count >= 0:
+                                token_rate_count_total += rate_count
                     output_tokens = generation.get("output_tokens")
                     if isinstance(output_tokens, dict):
                         token_count = output_tokens.get("token_count")
@@ -311,6 +317,12 @@ def summarize(store: RunStore) -> dict:
                 "counted_observations": sum(output_token_source_counts.values()),
                 "source_counts": dict(output_token_source_counts),
                 "reported_count_sum": output_token_count_total,
+                "generation_token_per_second": (
+                    token_rate_count_total / (generation_duration_total_ms / 1000)
+                    if generation_duration_total_ms > 0 and token_rate_observations > 0
+                    else None
+                ),
+                "generation_token_rate_observations": token_rate_observations,
                 "estimate_range_sum": {
                     "samples": output_token_estimate_range_samples,
                     "low": output_token_estimate_low,

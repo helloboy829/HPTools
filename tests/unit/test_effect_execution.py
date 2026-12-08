@@ -1,9 +1,9 @@
 import asyncio
-from dataclasses import replace
 import io
-from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from aiohttp import web
 
@@ -39,6 +39,7 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.block = False
         self.flaky = False
         self.fail_upload = False
+        self.stream_response = False
         app = web.Application()
         app.router.add_post("/upload", self.upload)
         app.router.add_post("/call", self.call)
@@ -128,6 +129,19 @@ class EffectExecutionTests(unittest.IsolatedAsyncioTestCase):
         if self.flaky and question not in self.failed_once:
             self.failed_once.add(question)
             return web.Response(status=503, text="temporary failure")
+        if self.stream_response:
+            response = web.StreamResponse(
+                status=200, headers={"Content-Type": "text/event-stream"}
+            )
+            await response.prepare(request)
+            for chunk in (
+                b": keepalive\n\n",
+                b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+                b'data: {"choices":[{"finish_reason":"stop"}],"usage":{"completion_tokens":2}}\n\n',
+            ):
+                await response.write(chunk)
+            await response.write_eof()
+            return response
         return web.json_response(
             {"answer": question, "echo": request.headers["Authorization"]}
         )

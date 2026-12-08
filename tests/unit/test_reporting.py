@@ -1,6 +1,6 @@
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from aiperf.persistence.run_store import RunStore
 from aiperf.reporting import summarize
@@ -137,6 +137,9 @@ class ReportingTests(unittest.TestCase):
             {"generic_estimate": 1, "server_usage": 1},
         )
         self.assertEqual(report["output_tokens"]["reported_count_sum"], 100)
+        self.assertAlmostEqual(
+            report["output_tokens"]["generation_token_per_second"], 100 / 0.3
+        )
         self.assertEqual(
             report["output_tokens"]["estimate_range_sum"],
             {"samples": 2, "low": 85, "high": 120},

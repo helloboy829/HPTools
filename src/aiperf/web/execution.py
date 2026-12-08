@@ -2,8 +2,8 @@
 
 import asyncio
 import json
-import os
 import logging
+import os
 from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -114,7 +114,7 @@ class LocalRuns:
     def prepare(self, name: str) -> PreparedJob:
         path = self._job_path(name)
         document = read_json(path)
-        _, policy, _, settings = validate_job(document)
+        _, policy, _, settings, _ = validate_job(document)
         kind = document["test_kind"]
         run_id = document["run_id"]
         facts = {

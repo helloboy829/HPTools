@@ -35,6 +35,7 @@ let reportRequest
 const integer = new Intl.NumberFormat('zh-CN')
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const number = (value, format = integer) => value == null ? '—' : format.format(value)
+const percent = value => value == null ? '—' : `${decimal.format(value * 100)}%`
 const metrics = computed(() => {
   const data = report.value
   if (!data) return []
@@ -220,7 +221,17 @@ onUnmounted(() => {
                 <div><dt>取消事务</dt><dd>{{ number(report.cancelled_count) }}</dd></div>
                 <div><dt>未确认尝试</dt><dd>{{ number(report.uncertain_attempts) }}</dd></div>
               </dl>
-              <p class="muted">TTFT 暂不可测。当前运行日志缺少流式协议指标。</p>
+              <div class="detail-title separated"><h3>流式生成指标</h3><span>{{ report.generation_observation_count ? `已观测 ${report.generation_observation_count} 个步骤` : '未配置 SSE Profile' }}</span></div>
+              <dl class="facts">
+                <div><dt>平均 TTFT</dt><dd>{{ number(report.ttft_ms, decimal) }} ms</dd></div>
+                <div><dt>TTFT 覆盖率</dt><dd>{{ percent(report.ttft_coverage) }}</dd></div>
+                <div><dt>估算 TPOT</dt><dd>{{ number(report.token_timing?.estimated_tpot_mean_ms, decimal) }} ms</dd></div>
+                <div><dt>实测 ITL</dt><dd>{{ number(report.token_timing?.measured_itl_mean_ms, decimal) }} ms</dd></div>
+                <div><dt>输出 Token（报告计数）</dt><dd>{{ number(report.output_tokens?.reported_count_sum) }}</dd></div>
+                <div><dt>生成窗 Token/s</dt><dd>{{ number(report.output_tokens?.generation_token_per_second, decimal) }}</dd></div>
+                <div><dt>Token 来源</dt><dd>{{ Object.entries(report.output_tokens?.source_counts ?? {}).map(([source, count]) => `${source}: ${count}`).join('；') || '不可测' }}</dd></div>
+              </dl>
+              <p class="muted">{{ report.ttft_unavailable_reason ? `TTFT 不可测原因：${report.ttft_unavailable_reason}` : 'TTFT 为已观测生成步骤的平均值。' }} Token 吞吐及范围按报告的计数来源解释；若仅有块级事件，不会冒称逐 Token 实测 ITL。</p>
             </div>
 
             <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" @job-selected="selectJob" />
