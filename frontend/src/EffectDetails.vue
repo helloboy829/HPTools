@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = defineProps({ runId: { type: String, required: true } })
+const emit = defineEmits(['job-selected'])
 const endpoint = computed(() => `/api/v1/runs/${encodeURIComponent(props.runId)}/effect`)
 const pageSize = 10
 const offset = ref(0)
@@ -15,6 +16,17 @@ const pageError = ref('')
 const detailError = ref('')
 const exportError = ref('')
 const exporting = ref(false)
+const selectedCaseIds = ref([])
+const rerunAuthorized = ref(false)
+const rerunLoading = ref(false)
+const rerunError = ref('')
+const rerunRetry = ref(false)
+const rerunMaxAttempts = ref(2)
+const rerunDelay = ref(1)
+const rerunMaxDelay = ref(5)
+const rerunBackoff = ref('exponential')
+const rerunReplay = ref(false)
+const rerunConditions = ref(['CONNECT_ERROR', 'CONNECT_TIMEOUT', 'CONNECTION_RESET', 'REQUEST_TIMEOUT'])
 const format = ref('xlsx')
 let pageRequest, detailRequest, exportRequest
 
@@ -121,6 +133,44 @@ async function download() {
   }
 }
 
+function toggleSelectedCase(caseId, checked) {
+  selectedCaseIds.value = checked
+    ? [...new Set([...selectedCaseIds.value, caseId])]
+    : selectedCaseIds.value.filter(value => value !== caseId)
+}
+
+async function createRerun(selectedOnly) {
+  if (!rerunAuthorized.value || rerunLoading.value) return
+  if (rerunRetry.value && (!rerunReplay.value || !rerunConditions.value.length || rerunDelay.value <= 0 || rerunMaxDelay.value < rerunDelay.value)) {
+    rerunError.value = '重试需要确认允许从头重放，并设置有效的错误类型和间隔。'
+    return
+  }
+  rerunLoading.value = true
+  rerunError.value = ''
+  try {
+    const response = await fetch(`/api/v1/runs/${encodeURIComponent(props.runId)}/rerun`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        authorized: true,
+        case_ids: selectedOnly ? selectedCaseIds.value : null,
+        retry: rerunRetry.value ? {
+          max_attempts: Number(rerunMaxAttempts.value),
+          delay_seconds: Number(rerunDelay.value),
+          max_delay_seconds: Number(rerunMaxDelay.value),
+          backoff: rerunBackoff.value,
+          retryable_conditions: rerunConditions.value,
+          replay_from_start: rerunReplay.value,
+        } : undefined,
+      }),
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error?.message ?? '无法创建子 Run。')
+    emit('job-selected', result.file)
+  } catch (problem) { rerunError.value = problem.message }
+  finally { rerunLoading.value = false }
+}
+
 function localTime(value) {
   return value ? new Date(value).toLocaleString() : '—'
 }
@@ -152,13 +202,41 @@ onUnmounted(() => {
     <p class="muted export-note">{{ descriptions[format] }} 文件可能包含业务数据，请在授权范围内分享。</p>
     <p v-if="exportError" class="failed export-note" role="alert">{{ exportError }}</p>
 
+    <section class="rerun-panel" aria-label="效果用例重跑">
+      <div class="rerun-settings">
+        <strong>从此 Run 创建效果子任务</strong>
+        <label class="dataset-check"><input v-model="rerunAuthorized" type="checkbox" /> 我确认仍有权对父 Run 目标发起重跑</label>
+        <label class="dataset-check"><input v-model="rerunRetry" type="checkbox" /> 为子任务启用有界重试</label>
+        <template v-if="rerunRetry">
+          <label>尝试总次数（含首发）<input v-model.number="rerunMaxAttempts" type="number" min="2" max="100" /></label>
+          <label>首次等待秒数<input v-model.number="rerunDelay" type="number" min="0.01" /></label>
+          <label>最大等待秒数<input v-model.number="rerunMaxDelay" type="number" min="0.01" /></label>
+          <label>退避<select v-model="rerunBackoff"><option value="fixed">固定</option><option value="exponential">指数</option></select></label>
+          <fieldset class="rerun-conditions"><legend>可重试错误</legend>
+            <label v-for="condition in ['CONNECT_ERROR','CONNECT_TIMEOUT','CONNECTION_RESET','REQUEST_TIMEOUT','HTTP_429','HTTP_503']" :key="condition"><input v-model="rerunConditions" type="checkbox" :value="condition" />{{ condition }}</label>
+          </fieldset>
+          <label class="dataset-check"><input v-model="rerunReplay" type="checkbox" /> 我确认失败时可以从头重放整个多步骤流程</label>
+        </template>
+        <div class="effect-actions">
+          <button class="button" type="button" :disabled="!rerunAuthorized || rerunLoading" @click="createRerun(false)">{{ rerunLoading ? '正在创建…' : '重跑失败/未完成项' }}</button>
+          <button class="button" type="button" :disabled="!rerunAuthorized || !selectedCaseIds.length || rerunLoading" @click="createRerun(true)">重跑选中 {{ selectedCaseIds.length }} 项</button>
+        </div>
+        <p v-if="rerunError" class="failed" role="alert">{{ rerunError }}</p>
+        <p class="muted">成功父记录不会覆盖；子任务保存父快照来源。创建后仍需在本机测试页确认目标并启动。</p>
+      </div>
+    </section>
+
     <div :aria-busy="pageLoading">
       <p v-if="pageError" class="failed export-note" role="alert">{{ pageError }} <button class="button" type="button" @click="loadPage()">重试</button></p>
       <p v-if="!page && pageLoading" class="muted export-note" role="status">正在读取用例…</p>
       <template v-if="page">
         <p v-if="!page.items.length" class="muted export-note">暂无用例。</p>
         <ul v-else class="effect-cases">
-          <li v-for="item in page.items" :key="item.case_id">
+          <li v-for="item in page.items" :key="item.case_id" class="effect-case-line">
+            <label class="case-select" @click.stop>
+              <input type="checkbox" :checked="selectedCaseIds.includes(item.case_id)" @change="toggleSelectedCase(item.case_id,$event.target.checked)" />
+              <span class="visually-hidden">选择 {{ item.case_id }} 重跑</span>
+            </label>
             <button type="button" class="effect-case" :class="{ active: selected === item.case_id }" :disabled="pageLoading"
               :aria-expanded="selected === item.case_id" @click="toggleCase(item.case_id)">
               <code>{{ item.case_id }}</code><span :class="item.status">{{ states[item.status] }}</span><span class="muted">{{ item.attempt_count }} 次尝试</span>

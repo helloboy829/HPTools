@@ -12,8 +12,13 @@ from aiperf.application.effect import EffectCoordinator
 from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
 from aiperf.application.policies import RetryPolicy
 from aiperf.application.serialization import decode_workflow, only_keys
-from aiperf.assets import AssetStore
-from aiperf.datasets import DatasetCatalog, DatasetFormat, iter_dataset_cases
+from aiperf.assets import AssetRecord, AssetStore
+from aiperf.datasets import (
+    DatasetCase,
+    DatasetCatalog,
+    DatasetFormat,
+    iter_dataset_cases,
+)
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
 from aiperf.transport import AiohttpTransport, TargetPolicy, TransportLimits
@@ -68,6 +73,7 @@ def validate_job(config: dict):
         config,
         {
             "format",
+            "name",
             "test_kind",
             "run_id",
             "dataset",
@@ -76,10 +82,20 @@ def validate_job(config: dict):
             "limits",
             "credential_env",
             "asset_inputs",
+            "managed_assets",
+            "parent_run_id",
+            "case_ids",
             "effect",
             "performance",
         },
     )
+    if "name" in config and (
+        not isinstance(config["name"], str)
+        or not config["name"].strip()
+        or len(config["name"]) > 200
+        or any(ord(char) < 32 for char in config["name"])
+    ):
+        raise ValueError("job name is invalid")
     if config["format"] != "aiperf-local/1" or config["test_kind"] not in {
         "effect",
         "performance",
@@ -88,18 +104,47 @@ def validate_job(config: dict):
     identifier(config["run_id"])
     workflow = decode_workflow(config["workflow"])
     dataset = config["dataset"]
-    only_keys(dataset, {"path", "dataset_id", "format", "max_cases"})
+    only_keys(dataset, {"path", "dataset_id", "snapshot_run_id", "format", "max_cases"})
     maximum = dataset["max_cases"]
     if type(maximum) is not int or not 1 <= maximum <= 100000:
         raise ValueError("dataset max_cases must be in 1..100000")
-    if ("path" in dataset) == ("dataset_id" in dataset):
-        raise ValueError("dataset must select exactly one of path or dataset_id")
+    selectors = [
+        key for key in ("path", "dataset_id", "snapshot_run_id") if key in dataset
+    ]
+    if len(selectors) != 1:
+        raise ValueError("dataset must select exactly one source")
     if "path" in dataset:
         if "format" not in dataset:
             raise ValueError("path datasets require an explicit format")
         DatasetFormat(dataset["format"])
-    elif "format" in dataset:
+    elif "dataset_id" in dataset and "format" in dataset:
         DatasetFormat(dataset["format"])
+    if "snapshot_run_id" in dataset:
+        identifier(dataset["snapshot_run_id"])
+        if "format" in dataset:
+            raise ValueError("Run snapshot datasets do not accept a source format")
+    parent_run_id = config.get("parent_run_id")
+    case_ids = config.get("case_ids")
+    if parent_run_id is not None:
+        identifier(parent_run_id)
+        if (
+            config["test_kind"] != "effect"
+            or dataset.get("snapshot_run_id") != parent_run_id
+        ):
+            raise ValueError("effect child runs must use their parent Run snapshot")
+        if case_ids is not None and (
+            not isinstance(case_ids, list)
+            or not case_ids
+            or len(case_ids) > 100_000
+            or any(
+                not isinstance(case_id, str) or not case_id or len(case_id) > 256
+                for case_id in case_ids
+            )
+            or len(set(case_ids)) != len(case_ids)
+        ):
+            raise ValueError("selected case IDs must be distinct nonempty strings")
+    elif case_ids is not None:
+        raise ValueError("case_ids require a parent effect Run")
     only_keys(
         config["target"],
         {"allowed_origins", "authorization_acknowledged", "base_url", "ca_file"},
@@ -173,12 +218,24 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
                 raise ValueError("dataset exceeds configured case limit")
             cases.append(case)
 
-    if "dataset_id" in config["dataset"]:
+    dataset = config["dataset"]
+    if "snapshot_run_id" in dataset:
+        parent_root = workspace / "runs" / dataset["snapshot_run_id"]
+        with RunStore.open_history(parent_root) as parent:
+            if parent.status() == "running":
+                raise ValueError("cannot rerun while the parent Run is active")
+            parent_snapshot, _ = parent.snapshot()
+        if parent_snapshot.get("format") != "aiperf-local-effect/1":
+            raise ValueError("only effect Run snapshots can be reused")
+        cases = [DatasetCase(**item) for item in parent_snapshot["cases"]]
+        if len(cases) > maximum:
+            raise ValueError("parent snapshot exceeds configured case limit")
+    elif "dataset_id" in dataset:
         catalog = DatasetCatalog(workspace / "datasets")
-        record = catalog.get(config["dataset"]["dataset_id"])
+        record = catalog.get(dataset["dataset_id"])
         if (
-            "format" in config["dataset"]
-            and DatasetFormat(config["dataset"]["format"]) is not record.source_format
+            "format" in dataset
+            and DatasetFormat(dataset["format"]) is not record.source_format
         ):
             raise ValueError("dataset format does not match its catalog record")
         source_bytes = catalog.read_source(record.dataset_id)
@@ -189,14 +246,26 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
             append_cases(source, record.source_format, dataset_root)
     else:
         append_cases(
-            relative_file(root, config["dataset"]["path"]),
-            DatasetFormat(config["dataset"]["format"]),
+            relative_file(root, dataset["path"]),
+            DatasetFormat(dataset["format"]),
             root,
         )
     if not cases:
         raise ValueError("dataset is empty")
     store = AssetStore(workspace / "assets")
     assets = {}
+    managed_assets = config.get("managed_assets", [])
+    if not isinstance(managed_assets, list) or len(managed_assets) > 128:
+        raise ValueError("managed_assets must be a bounded list")
+    for item in managed_assets:
+        only_keys(
+            item, {"asset_id", "sha256", "size_bytes", "safe_name", "storage_ref"}
+        )
+        asset = AssetRecord(**item)
+        if asset.asset_id in assets:
+            raise ValueError("managed asset IDs must be unique")
+        store.verify(asset)
+        assets[asset.asset_id] = asset
     inputs = config.get("asset_inputs", [])
     if not isinstance(inputs, list):
         raise TypeError("asset_inputs must be a list")
@@ -268,6 +337,7 @@ async def execute_job(
     *,
     resume: bool = False,
     parent_run_id: str | None = None,
+    case_ids: tuple[str, ...] | None = None,
     document: dict | None = None,
 ):
     config, cases, workflow, transport, settings = await _disk_call(
@@ -275,6 +345,14 @@ async def execute_job(
     )
     if config["test_kind"] == "performance" and resume:
         raise ValueError("performance cannot resume; create a new run")
+    if resume:
+        parent_run_id = None
+        case_ids = None
+    else:
+        if parent_run_id is None:
+            parent_run_id = config.get("parent_run_id")
+        if case_ids is None and config.get("case_ids") is not None:
+            case_ids = tuple(config["case_ids"])
     lineage = None
     if parent_run_id is not None:
         from aiperf.application.serialization import case_document, workflow_document
@@ -304,13 +382,21 @@ async def execute_job(
                 raise ValueError("failed rerun inputs must match the parent run")
             selected = []
             attempts = {}
+            known_ids = {case.case_id for case in cases}
+            if case_ids is not None and not set(case_ids).issubset(known_ids):
+                raise ValueError("selected case IDs do not match the parent snapshot")
             for case in cases:
                 history = parent.attempts(case.case_id)
-                if not any(item["status"] == "completed" for item in history):
+                completed = any(item["status"] == "completed" for item in history)
+                if (case_ids is not None and case.case_id in case_ids) or (
+                    case_ids is None and not completed
+                ):
                     selected.append(case)
                     attempts[case.case_id] = [item["attempt_index"] for item in history]
             if not selected:
-                raise ValueError("parent run has no failed or unfinished cases")
+                raise ValueError(
+                    "parent Run has no selected failed or unfinished cases"
+                )
             cases = tuple(selected)
             lineage = {
                 "parent_run_id": parent_run_id,

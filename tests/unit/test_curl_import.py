@@ -2,10 +2,59 @@ import json
 from pathlib import Path
 import unittest
 
-from aiperf.requests import BodyKind, CurlImportError, parse_curl
+from aiperf.requests import BodyKind, CurlImportError, parse_curl, parse_curl_document
 
 
 class CurlImportTests(unittest.TestCase):
+    def test_imports_multiple_commands_from_mixed_document_with_source_lines(
+        self,
+    ) -> None:
+        document = "\n".join(
+            (
+                "说明文字",
+                "```bash",
+                "curl --url https://example.test/chat \\",
+                "  --header 'Content-Type: application/json' \\",
+                "  --header 'Authorization: bearer-secret' \\",
+                '  --data-raw \'{"question":"hello"}\'',
+                "```",
+                "响应示例：",
+                '{"answer":"not a command"}',
+                "curl https://example.test/health",
+            )
+        )
+
+        candidates = parse_curl_document(document)
+
+        self.assertEqual(len(candidates), 2)
+        self.assertEqual(
+            (candidates[0].source_start_line, candidates[0].source_end_line), (3, 6)
+        )
+        self.assertEqual(candidates[0].status, "supported")
+        self.assertEqual(
+            candidates[0].result.request.steps[0].body.value, {"question": "hello"}
+        )
+        self.assertIn(
+            "{{secrets.AUTHORIZATION}}",
+            repr(candidates[0].result.request.steps[0].headers),
+        )
+        self.assertNotIn("bearer-secret", repr(candidates))
+        self.assertEqual(
+            (candidates[1].source_start_line, candidates[1].source_end_line), (10, 10)
+        )
+
+    def test_unsupported_candidate_is_reported_without_echoing_values(self) -> None:
+        candidates = parse_curl_document(
+            "header\n"
+            "curl --proxy http://private-secret.example https://example.test\n"
+            "response\n"
+        )
+
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0].status, "unsupported")
+        self.assertEqual(candidates[0].error_code, "CURL_IMPORT_REJECTED")
+        self.assertNotIn("private-secret", repr(candidates))
+
     def test_imports_posix_line_continuations_with_lf_and_crlf(self) -> None:
         for newline in ("\n", "\r\n"):
             with self.subTest(newline=repr(newline)):

@@ -1,10 +1,12 @@
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import asdict
 import io
 import json
 from unittest.mock import patch
 import unittest
 
 from aiperf.cli import execute_job, main, read_json, relative_file
+from aiperf.assets import AssetStore
 from aiperf.application.serialization import workflow_document
 from aiperf.datasets import DatasetCatalog, DatasetFormat
 from aiperf.persistence.run_store import RunStore
@@ -117,6 +119,48 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(snapshot["cases"][0]["values"], {"question": "catalog value"})
 
+    async def test_managed_workflow_job_executes_catalog_asset_through_upload_and_call(
+        self,
+    ):
+        workspace = self.root / "workflow-workspace"
+        asset_store = AssetStore(workspace / "assets")
+        asset = asset_store.store(
+            io.BytesIO(b"synthetic-file"), filename="source.txt", max_bytes=1024
+        )
+        catalog = DatasetCatalog(workspace / "datasets")
+        dataset = catalog.create(
+            "workflow-input",
+            DatasetFormat.JSONL,
+            json.dumps(
+                {
+                    "case_id": "one",
+                    "values": {"question": "from-catalog", "asset": asset.asset_id},
+                }
+            ).encode("utf-8")
+            + b"\n",
+        )
+        config = self.write_config()
+        document = read_json(config)
+        document["run_id"] = "managed-workflow"
+        document["dataset"] = {
+            "dataset_id": dataset.dataset_id,
+            "format": dataset.source_format.value,
+            "max_cases": dataset.case_count,
+        }
+        document.pop("asset_inputs", None)
+        document["managed_assets"] = [asdict(asset)]
+        document["workflow"]["request"]["steps"][0]["body"]["parts"][0]["value"] = (
+            asset.asset_id
+        )
+        config.write_text(json.dumps(document), encoding="utf-8")
+
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            result = await execute_job(config, workspace)
+
+        self.assertEqual(result.completed_cases, 1)
+        self.assertEqual(self.calls[0], "upload")
+        self.assertEqual(self.calls[1]["question"], "from-catalog")
+
     async def test_configuration_runs_upload_effect_and_resume_without_scripts(self):
         config = self.write_config()
         with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
@@ -128,6 +172,81 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
             self.root / "workspace" / "runs" / "local" / "responses"
         ).iterdir():
             self.assertNotIn(b"synthetic-secret", artifact.read_bytes())
+
+    async def test_child_rerun_can_select_parent_snapshot_case_even_after_dataset_edit(
+        self,
+    ):
+        from aiperf.persistence.run_store import RunStore
+
+        self.flaky = True
+        self.failed_once.add("question-2")
+        config = self.write_config()
+        (self.root / "cases.jsonl").write_text(
+            json.dumps(
+                {
+                    "case_id": "failed",
+                    "values": {"question": "question-1", "asset": "document.txt"},
+                }
+            )
+            + "\n"
+            + json.dumps(
+                {
+                    "case_id": "selected",
+                    "values": {"question": "question-2", "asset": "document.txt"},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        workspace = self.root / "workspace"
+        with patch.dict("os.environ", {"AIPERF_TEST_KEY": "synthetic-secret"}):
+            parent_result = await execute_job(config, workspace)
+            self.assertEqual(parent_result.failed_cases, 1)
+            self.assertEqual(parent_result.completed_cases, 1)
+
+            with RunStore(workspace / "runs" / "local") as parent:
+                parent_snapshot, _ = parent.snapshot()
+
+            child = read_json(config)
+            child["run_id"] = "selected-child"
+            child["parent_run_id"] = "local"
+            child["case_ids"] = ["selected"]
+            child["dataset"] = {"snapshot_run_id": "local", "max_cases": 2}
+            child["managed_assets"] = list(
+                parent_snapshot["transport"]["assets"].values()
+            )
+            child.pop("asset_inputs", None)
+            child_path = self.root / "child.json"
+            child_path.write_text(json.dumps(child), encoding="utf-8")
+
+            # Editing the original source after the parent run must not change the child input.
+            (self.root / "cases.jsonl").write_text(
+                json.dumps(
+                    {
+                        "case_id": "selected",
+                        "values": {"question": "mutated", "asset": "missing"},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            result = await execute_job(
+                child_path,
+                workspace,
+                parent_run_id="local",
+                case_ids=("selected",),
+            )
+
+        self.assertEqual(result.completed_cases, 1)
+        self.assertEqual(self.calls[-1]["question"], "question-2")
+        with RunStore(workspace / "runs" / "local") as parent:
+            self.assertEqual(parent.attempts("selected")[0]["status"], "completed")
+        with RunStore(workspace / "runs" / "selected-child") as child_store:
+            snapshot, _ = child_store.snapshot()
+            self.assertEqual(
+                [case["case_id"] for case in snapshot["cases"]], ["selected"]
+            )
+            self.assertEqual(snapshot["lineage"]["parent_run_id"], "local")
 
     async def test_performance_config_cycles_and_rejects_resume(self):
         config = self.write_config("performance")

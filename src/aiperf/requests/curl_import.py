@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -35,6 +35,17 @@ class CurlImportResult:
     warnings: tuple[str, ...] = ()
     credential_refs: tuple[str, ...] = ()
     redirect_requested: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class CurlDocumentCandidate:
+    """One statically recognized command with safe source-location diagnostics."""
+
+    source_start_line: int
+    source_end_line: int
+    status: str
+    result: CurlImportResult | None = field(default=None, repr=False)
+    error_code: str | None = None
 
 
 _OPTIONS_WITH_VALUE = {
@@ -191,6 +202,74 @@ def _parse_form(value: str, credential_refs: set[str]) -> MultipartPart:
         return MultipartPart(name=name, value=path, is_file=True, filename=filename)
     content, _ = _safe_value(name, content, credential_refs)
     return MultipartPart(name=name, value=content)
+
+
+def _is_curl_start(line: str) -> bool:
+    stripped = line.lstrip()
+    return any(
+        stripped == prefix
+        or stripped.startswith(prefix + " ")
+        or stripped.startswith(prefix + "\t")
+        for prefix in ("curl", "curl.exe")
+    )
+
+
+def _has_continuation(line: str) -> bool:
+    line = line.rstrip()
+    if not line:
+        return False
+    quote: str | None = None
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and quote != "'":
+            if index == len(line) - 1:
+                return True
+            index += 2
+            continue
+        if char in {"'", '"'}:
+            if quote is None:
+                quote = char
+            elif quote == char:
+                quote = None
+        index += 1
+    return False
+
+
+def parse_curl_document(document: str) -> tuple[CurlDocumentCandidate, ...]:
+    """Find multiple supported cURL candidates in prose/JSON examples safely.
+
+    Only lines beginning with ``curl`` or ``curl.exe`` are considered. The
+    parser never evaluates commands, follows referenced paths, or returns the
+    original command text. Continuation lines are included only when the prior
+    line has an unquoted POSIX backslash-newline continuation.
+    """
+    if not isinstance(document, str) or len(document) > 262_144:
+        raise ValueError("cURL document must be text no larger than 256 KiB")
+    lines = document.splitlines()
+    candidates = []
+    index = 0
+    while index < len(lines):
+        if not _is_curl_start(lines[index]):
+            index += 1
+            continue
+        start = index + 1
+        command = [lines[index]]
+        while _has_continuation(command[-1]) and index + 1 < len(lines):
+            index += 1
+            command.append(lines[index])
+        end = index + 1
+        try:
+            parsed = parse_curl("\n".join(command))
+            candidates.append(CurlDocumentCandidate(start, end, "supported", parsed))
+        except (CurlImportError, ValueError, TypeError, RecursionError):
+            candidates.append(
+                CurlDocumentCandidate(
+                    start, end, "unsupported", error_code="CURL_IMPORT_REJECTED"
+                )
+            )
+        index += 1
+    return tuple(candidates)
 
 
 def parse_curl(command: str) -> CurlImportResult:

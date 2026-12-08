@@ -84,24 +84,33 @@ class DatasetCatalog:
     def create(
         self, name: str, source_format: DatasetFormat, source: bytes
     ) -> DatasetRecord:
+        if not isinstance(source, bytes):
+            raise TypeError("dataset source must be bytes")
+        with tempfile.TemporaryDirectory(prefix="aiperf-dataset-create-") as temporary:
+            source_path = Path(temporary) / "source"
+            source_path.write_bytes(source)
+            return self.create_from_path(name, source_format, source_path)
+
+    def create_from_path(
+        self, name: str, source_format: DatasetFormat, source_path: Path
+    ) -> DatasetRecord:
         name = self._validate_name(name)
         source_format = self._format(source_format)
-        case_count, source_hash = self._validate_source(source, source_format)
+        case_count, source_hash = self._validate_source_path(source_path, source_format)
         now = self._now()
-        dataset_id = uuid4().hex
         record = DatasetRecord(
-            dataset_id, name, source_format, source_hash, case_count, now, now
+            uuid4().hex, name, source_format, source_hash, case_count, now, now
         )
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             if self.root.is_symlink() or self.root.resolve(strict=True) != self.root:
                 raise ValueError("dataset catalog root is invalid")
-            destination = self.root / dataset_id
+            destination = self.root / record.dataset_id
             with tempfile.TemporaryDirectory(
                 prefix=".creating-", dir=self.root
             ) as temporary:
                 staged = Path(temporary)
-                self._store_source(staged, source, source_hash, source_format)
+                self._store_source_path(staged, source_path, source_hash, source_format)
                 self._write_manifest(staged, record)
                 os.replace(staged, destination)
         return record
@@ -113,12 +122,35 @@ class DatasetCatalog:
         source: bytes,
         *,
         save_revision: bool = False,
+        name: str | None = None,
+    ) -> DatasetRecord:
+        if not isinstance(source, bytes):
+            raise TypeError("dataset source must be bytes")
+        with tempfile.TemporaryDirectory(prefix="aiperf-dataset-update-") as temporary:
+            source_path = Path(temporary) / "source"
+            source_path.write_bytes(source)
+            return self.update_from_path(
+                dataset_id,
+                source_format,
+                source_path,
+                save_revision=save_revision,
+                name=name,
+            )
+
+    def update_from_path(
+        self,
+        dataset_id: str,
+        source_format: DatasetFormat,
+        source_path: Path,
+        *,
+        save_revision: bool = False,
+        name: str | None = None,
     ) -> DatasetRecord:
         self._validate_id(dataset_id)
         if type(save_revision) is not bool:
             raise ValueError("save_revision must be a boolean")
         source_format = self._format(source_format)
-        case_count, source_hash = self._validate_source(source, source_format)
+        case_count, source_hash = self._validate_source_path(source_path, source_format)
         with self._lock:
             directory = self._dataset_dir(dataset_id)
             previous = self.get(dataset_id)
@@ -135,7 +167,7 @@ class DatasetCatalog:
                 )
             updated = DatasetRecord(
                 dataset_id,
-                previous.name,
+                previous.name if name is None else self._validate_name(name),
                 source_format,
                 source_hash,
                 case_count,
@@ -143,10 +175,7 @@ class DatasetCatalog:
                 self._now(),
                 tuple(revisions),
             )
-            # Publish the immutable source blob first; the manifest pointer is the
-            # atomic commit point. A crash can leave an unreferenced blob, never a
-            # manifest pointing at a partially written source.
-            self._store_source(directory, source, source_hash, source_format)
+            self._store_source_path(directory, source_path, source_hash, source_format)
             self._write_manifest(directory, updated)
             self._collect_unreferenced_sources(directory, updated)
             return updated
@@ -203,28 +232,32 @@ class DatasetCatalog:
             raise ValueError("dataset source integrity check failed")
         return data
 
-    def _validate_source(
-        self, source: bytes, source_format: DatasetFormat
+    def _validate_source_path(
+        self, source_path: Path, source_format: DatasetFormat
     ) -> tuple[int, str]:
-        if not isinstance(source, bytes):
-            raise TypeError("dataset source must be bytes")
-        if len(source) > self.max_source_bytes:
-            raise ValueError("dataset source exceeds configured size limit")
-        digest = hashlib.sha256(source).hexdigest()
-        with tempfile.TemporaryDirectory(prefix="aiperf-dataset-check-") as temporary:
-            root = Path(temporary).resolve()
-            source_path = root / ("source." + _FORMAT_SUFFIX[source_format])
-            source_path.write_bytes(source)
-            count = 0
-            for _case in iter_dataset_cases(
-                source_path, source_format, dataset_root=root
-            ):
-                count += 1
-                if count > self.max_cases:
-                    raise ValueError("dataset exceeds configured case limit")
+        if not isinstance(source_path, Path) or not source_path.is_absolute():
+            raise ValueError("dataset source path must be absolute")
+        if source_path.is_symlink() or not source_path.is_file():
+            raise ValueError("dataset source must be a regular file")
+        root = source_path.parent.resolve(strict=True)
+        if source_path.resolve(strict=True) != source_path:
+            raise ValueError("dataset source path is invalid")
+        digest = hashlib.sha256()
+        total = 0
+        with source_path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                total += len(chunk)
+                if total > self.max_source_bytes:
+                    raise ValueError("dataset source exceeds configured size limit")
+                digest.update(chunk)
+        count = 0
+        for _case in iter_dataset_cases(source_path, source_format, dataset_root=root):
+            count += 1
+            if count > self.max_cases:
+                raise ValueError("dataset exceeds configured case limit")
         if count == 0:
             raise ValueError("dataset must contain at least one case")
-        return count, digest
+        return count, digest.hexdigest()
 
     def _dataset_dir(self, dataset_id: str, *, create: bool = False) -> Path:
         directory = self.root / dataset_id
@@ -241,35 +274,57 @@ class DatasetCatalog:
             raise ValueError("dataset directory is invalid")
         return directory
 
-    def _store_source(
-        self, directory: Path, source: bytes, digest: str, source_format: DatasetFormat
+    def _store_source_path(
+        self,
+        directory: Path,
+        source_path: Path,
+        digest: str,
+        source_format: DatasetFormat,
     ) -> None:
         path = self._source_path(directory, digest, source_format)
         if path.exists():
-            if path.is_symlink() or path.read_bytes() != source:
+            if path.is_symlink() or self._hash_file(path) != digest:
                 raise ValueError("content-addressed dataset source is invalid")
             return
         descriptor, temporary_name = tempfile.mkstemp(prefix="source-", dir=directory)
         temporary = Path(temporary_name)
+        copied_digest = hashlib.sha256()
+        total = 0
         try:
-            with os.fdopen(descriptor, "wb") as target:
-                target.write(source)
+            with (
+                source_path.open("rb") as source,
+                os.fdopen(descriptor, "wb") as target,
+            ):
+                while chunk := source.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > self.max_source_bytes:
+                        raise ValueError("dataset source exceeds configured size limit")
+                    copied_digest.update(chunk)
+                    target.write(chunk)
                 target.flush()
                 os.fsync(target.fileno())
+            if copied_digest.hexdigest() != digest:
+                raise ValueError("dataset source changed during import")
             try:
                 os.link(temporary, path)
             except FileExistsError:
-                if path.is_symlink() or path.read_bytes() != source:
+                if path.is_symlink() or self._hash_file(path) != digest:
                     raise ValueError("content-addressed dataset source is invalid")
             except OSError:
-                # Same-directory replacement is atomic; generated hash names avoid
-                # collisions except for the explicit race handled above.
                 if path.exists():
                     raise
                 os.replace(temporary, path)
         finally:
             if temporary.exists():
                 temporary.unlink()
+
+    @staticmethod
+    def _hash_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+        return digest.hexdigest()
 
     def _collect_unreferenced_sources(
         self, directory: Path, record: DatasetRecord

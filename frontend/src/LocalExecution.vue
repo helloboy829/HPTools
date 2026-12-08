@@ -127,6 +127,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
       <p v-else-if="!loading && !error" class="muted">将配置 JSON 放入工作区的 <code>jobs/</code>，保留数据和附件的相对路径，然后刷新配置。</p>
       <template v-if="job">
         <dl class="facts job-facts">
+          <div v-if="job.name"><dt>任务名称</dt><dd>{{ job.name }}</dd></div>
           <div><dt>测试类型</dt><dd>{{ kindName(job.test_kind) }}</dd></div>
           <div><dt>运行 ID</dt><dd><code>{{ job.run_id }}</code></dd></div>
           <div><dt>并发</dt><dd>{{ job.concurrency }}</dd></div>

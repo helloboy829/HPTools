@@ -1,6 +1,12 @@
 """Validated request definitions and safe import helpers."""
 
-from aiperf.requests.curl_import import CurlImportError, CurlImportResult, parse_curl
+from aiperf.requests.curl_import import (
+    CurlDocumentCandidate,
+    CurlImportError,
+    CurlImportResult,
+    parse_curl,
+    parse_curl_document,
+)
 
 from aiperf.requests.models import (
     BodyKind,
@@ -13,6 +19,7 @@ from aiperf.requests.models import (
 
 __all__ = [
     "BodyKind",
+    "CurlDocumentCandidate",
     "CurlImportError",
     "CurlImportResult",
     "MultipartPart",
@@ -21,4 +28,5 @@ __all__ = [
     "RequestSpec",
     "RequestStep",
     "parse_curl",
+    "parse_curl_document",
 ]

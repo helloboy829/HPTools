@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import LocalExecution from './LocalExecution.vue'
 import EffectDetails from './EffectDetails.vue'
 import RequestLab from './RequestLab.vue'
+import DatasetManager from './DatasetManager.vue'
+import WorkflowEditor from './WorkflowEditor.vue'
 
 const statuses = {
   completed: '已结束',
@@ -121,6 +123,8 @@ onUnmounted(() => {
       <nav class="topnav" aria-label="主导航">
         <button type="button" :aria-current="view === 'runs' ? 'page' : undefined" @click="view = 'runs'">本机测试</button>
         <button type="button" :aria-current="view === 'requests' ? 'page' : undefined" @click="view = 'requests'">请求调试</button>
+        <button type="button" :aria-current="view === 'datasets' ? 'page' : undefined" @click="view = 'datasets'">数据集</button>
+        <button type="button" :aria-current="view === 'workflow' ? 'page' : undefined" @click="view = 'workflow'">工作流</button>
       </nav>
       <span class="workspace"><span class="dot" aria-hidden="true"></span> 本机</span>
     </div>
@@ -128,6 +132,8 @@ onUnmounted(() => {
 
   <main class="layout">
     <RequestLab v-show="view === 'requests'" @job-selected="selectJob" />
+    <DatasetManager v-if="view === 'datasets'" />
+    <WorkflowEditor v-if="view === 'workflow'" @job-selected="selectJob" />
     <div v-show="view === 'runs'">
       <div class="page-heading">
         <div>
@@ -217,7 +223,7 @@ onUnmounted(() => {
               <p class="muted">TTFT 暂不可测。当前运行日志缺少流式协议指标。</p>
             </div>
 
-            <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" />
+            <EffectDetails v-if="report.test_kind === 'effect'" :key="report.run_id" :run-id="report.run_id" @job-selected="selectJob" />
             <details class="snapshot"><summary>快照 SHA-256</summary><code>{{ report.snapshot_sha256 }}</code></details>
           </template>
           <div v-else class="message" role="status">
