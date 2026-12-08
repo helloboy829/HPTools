@@ -30,6 +30,23 @@ class StreamingMetricTests(unittest.TestCase):
         self.assertTrue(result.protocol_complete)
         self.assertIsNone(result.measured_token_intervals_ms)
 
+    def test_utf8_bom_does_not_hide_the_first_sse_field(self):
+        tracker = GenerationTracker(
+            GenerationProfile(
+                content_event_types=("token",),
+                finish_event_types=("done",),
+                text_pointer="/text",
+            )
+        )
+        stream = b'\xef\xbb\xbfevent: token\ndata: {"text":"hello"}\n\n'
+        tracker.feed(stream[:1], 4)
+        tracker.feed(stream[1:], 5)
+        tracker.feed(b'event: done\ndata: [DONE]\n\n', 9)
+        result = tracker.finish()
+        self.assertEqual(result.ttft_ms, 5)
+        self.assertEqual(result.output_text, "hello")
+        self.assertTrue(result.protocol_complete)
+
     def test_server_usage_takes_precedence_over_local_tokenizer_count(self):
         tracker = GenerationTracker(
             GenerationProfile(

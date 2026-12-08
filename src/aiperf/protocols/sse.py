@@ -27,7 +27,7 @@ class SSEDecoder:
         self._reset()
 
     def _reset(self) -> None:
-        self._decoder = codecs.getincrementaldecoder("utf-8")("strict")
+        self._decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
         self._line: list[str] = []
         self._line_bytes = 0
         self._event_bytes = 0
