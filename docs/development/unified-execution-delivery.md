@@ -103,7 +103,7 @@ Windows 本批验证：全套单元测试 419 项通过、2 项跳过（`runtime
 
 ## 一期收尾验收复核（2026-12-09）
 
-任务包 Tokenizer 样例回归已定位为测试夹具错误，不是生产导出器回归：可选 `tokenizers` 引擎在 `model.type=BPE` 缺少 vocab/merges 时拒绝解析。测试现改用结构完整的 WordLevel tokenizer JSON；无可选引擎时 fixture 也输出同一有效 JSON，BPE 缺项样例仅用于负向校验。修复后：带 `tokenizers` 的完整单测 419 项通过、0 跳过；不带可选 runtime 的完整单测 419 项通过、26 项跳过。
+任务包 Tokenizer 样例回归已定位为测试夹具错误，不是生产导出器回归：可选 `tokenizers` 引擎在 `model.type=BPE` 缺少 vocab/merges 时拒绝解析。测试现改用结构完整的 WordLevel tokenizer JSON；无可选引擎时 fixture 也输出同一有效 JSON，BPE 缺项样例仅用于负向校验。修复后：装有 `tokenizers` 的 `llamafactory` 环境完整单测 419 项通过、26 项因其它可选依赖/条件跳过；基础 `runtime/web-dev`（无 `tokenizers`）完整单测 419 项通过、2 项跳过。两种环境的目标导出回归测试均通过。
 
 一期离线发行检查已在当前 Windows 主机完成受控验证：前端生产构建成功；在临时干净源码副本构建 wheel，确认仅含当前 index 引用的 JS/CSS 两个静态资源；使用 `--no-index` 从本机 Windows wheelhouse 将该 wheel 安装到新 venv，再从仓库外启动已安装 CLI，首页、JS、CSS 与 health API 均返回 200/ok。wheel SHA-256：`d5cf892e37798ac569ec262f2eda7a6f879a1d3484a4dc5842ef39075807b8f8`。此验证证明该 wheelhouse/venv 路径可用，不等同于独立干净机器、严格物理断网、哈希化供应链/SBOM/许可证审核或升级回滚验收。
 
