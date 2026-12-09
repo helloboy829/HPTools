@@ -98,3 +98,8 @@ ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_jo
 建议只包含来源指针、目标位置、匹配依据和类型说明，不回显样本值，也不会自动写入工作流。用户需显式采用；任务保存阶段仍由服务端验证完整数据集与绑定。匹配标签表示规则强弱，不是概率或语义理解保证；首版不推断同义词，无法匹配时继续手动配置。
 
 本批在 Windows 本地运行完整测试 **320 项通过、1 项跳过**，修改文件 Ruff 检查/格式检查通过，Vue 生产构建通过。Microsoft Edge 可视验收未完成：当前计算机使用接口返回未批准访问 Edge；没有改用 Google 浏览器或真实内网地址。真实接口适配、Tokenizer/CV 资产验收仍按本文件及流式设计规格的未完成项处理。
+## 当前状态核对（2026-12-09）
+
+Windows 工作台后续已增加多 cURL 文档候选解析、可编辑多步骤工作流与托管附件、数据集目录/预览/编辑与可选 revision、字段映射建议，以及效果重试和失败/所选用例子 Run。页面也已接通 SSE/Tokenizer/CV Profile 配置与 Run 报告；相关逻辑由 `test_curl_import`、`test_web_request_lab`、`test_web_workflow_jobs`、`test_web_history` 等本地测试覆盖。效果重试设置标明尝试总次数含首发；子 Run 使用父 Run 快照，保留父记录并要求再次确认目标授权。
+
+本地开发环境近期完整单测为 362 项通过、2 项因可选依赖未安装而跳过，Vue 生产构建通过；本次重跑的相关模块测试为 19 + 24 + 9 项通过。Microsoft Edge 本地页面访问在本次检查中被浏览器 origin 安全授权拒绝，因此未完成手工可视验收；不使用 Google Chrome，也不以自动化浏览器绕开授权。异步轮询/输出文件下载仍须依据经用户授权的真实接口契约适配；标准任务/结果包与 Linux Worker、干净环境离线发行验证也仍未完成。

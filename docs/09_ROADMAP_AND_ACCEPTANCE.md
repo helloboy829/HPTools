@@ -64,6 +64,8 @@
 
 ### M6：Windows 管理端
 
+当前 Windows 页面已支持数据集导入/预览/编辑与可选 revision，多 cURL 文档候选导入，多步骤工作流/托管附件配置，显式字段映射建议，效果重试策略、失败/未完成项与手选用例子 Run，以及 SSE/Tokenizer/CV profile 配置和报告。API/页面逻辑已有本地测试与 Vue 构建验证；Microsoft Edge 手工验收和无公网干净 Windows 离线验收仍未完成。
+
 **交付：** FastAPI、SQLite、离线 Vue 静态资源、cURL/数据目录或 ZIP 导入、字段绑定预览、效果采集与下载、同数据集性能任务、次数/时长切换、运行/取消页面。
 
 **验收：** 可按用户旅程创建任务并查看结果；后端限制能阻止恶意客户端提交 >100 并发；断开 WebSocket 不影响执行；服务重启后历史记录按批准的恢复目标可见；Windows 运行不需要 Docker/Node.js 运行时。
@@ -135,16 +137,16 @@
 | FR-006 真实文件上传 | AssetStore、Transport、Workflow | `test_effect_execution` / `test_http_transport` | 本地已实现并以 mock HTTP 验证 | 真实目标需授权 |
 | FR-013 结果包导入 | Package Service、SQLite | PKG-IMPORT-* | 未开始 | 待协议冻结 |
 | FR-021 效果采集/导出 | ResponseCapture、packages | `test_capture_packages` / `test_capture_cli` | 单 Run 采集 1.3 已实现 | 跨 Run 合并后续 |
-| FR-022 数据与请求绑定 | Dataset Reader、StepBinding | `test_workflow_runner` | 显式绑定已实现 | 映射界面未交付 |
+| FR-022 数据与请求绑定 | Dataset Reader、StepBinding、WorkflowEditor | `test_workflow_runner` / `test_web_workflow_jobs` | 显式绑定、预览与建议已实现 | 建议仍须用户确认 |
 | FR-023 按量/时长循环 | PerformanceCoordinator | `test_performance_execution` | 本地 count/duration 循环已实现 | 已测试收尾与取消 |
 | FR-024 AI 指标 | Protocol Adapter、Metrics | METRICS-AI-* | 未开始 | 按协议能力提供 |
 | FR-025 离线页面 | Static Build、FastAPI | OFFLINE-UI-* | 未开始 | Vue 运行时不需 Node |
 | FR-026 上传后调用 | Extraction、StepBinding、WorkflowRunner | `test_workflow_runner` / `test_effect_execution` | 本地执行已实现 | 每事务上下文隔离 |
-| FR-027 通用/智能导入 | Importer、Diagnostics、Mapping UI | IMPORT-GENERAL-* | 单命令子集已有，其余未实现 | 推荐需确认，支持矩阵版本化 |
+| FR-027 通用/智能导入 | Importer、Diagnostics、Mapping UI | `test_curl_import` / `test_web_workflow_jobs` | 多 cURL 文档候选、诊断与确定性字段建议已实现 | cURL 支持矩阵仍是受限子集；不执行 Shell |
 | FR-028 效果重试/性能单次 | RetryPolicy、Effect/PerformanceCoordinator | `test_effect_execution` / `test_performance_execution` | 本地已实现 | 性能不补成功数 |
 | FR-029 效果恢复/失败续跑 | RunStore、EffectCoordinator、CLI | `test_effect_execution` / `test_local_cli` | 本地已实现 | 成功项不重复，保留历史 |
-| FR-030 默认完整链路可调 | PerformanceConfig/Coordinator、reporting | `test_performance_execution` / `test_reporting` | 本地已实现，UI 未交付 | end_to_end 默认，call_only 可选 |
-| FR-031 单用例/异步/输出文件 | Diagnostics、ProtocolAdapter、ArtifactSink | COMPONENT-FLOW-* | 未实现 | 实际协议配置、有界执行 |
+| FR-030 默认完整链路可调 | PerformanceConfig/Coordinator、WorkflowEditor、reporting | `test_performance_execution` / `test_web_workflow_jobs` / `test_reporting` | 本地执行、任务配置 UI 与报告已实现 | `end_to_end` 默认，`call_only` 可选 |
+| FR-031 单用例/异步/输出文件 | Diagnostics、ProtocolAdapter、ArtifactSink | COMPONENT-FLOW-* | 真实协议适配未实现 | 需用用户提供的真实接口契约定义轮询/下载 |
 
 表格中的 `test_*` 对应 `tests/unit/` 实际模块；其余大写测试 ID 仍是建议。执行证据和平台限制见阶段交付说明，不能据此把未交付的 API/Worker 标为完成。
 
