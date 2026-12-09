@@ -4,11 +4,13 @@
   <img src="icon/logo.png" alt="AI-PERF logo" width="180">
 </p>
 
-AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 通过离线任务包/结果包独立执行。
+AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试平台。目标是通过 cURL 请求草稿和批量数据，采集输入输出供带出评估，并复用数据按请求数或持续时间压测。Windows 提供本机页面和执行能力，Linux Docker Worker 与结果包交换规划为二期，当前未交付。
 
-**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」支持单条 cURL 与多命令文档候选导入、编辑和试发，也可从 CSV、JSON 或 JSONL 数据显式绑定字段并保存批量/多步骤任务；多步骤工作流支持托管附件、前序响应提取与后续绑定。效果任务可按 JSON 响应字段识别业务失败。页面已支持多步骤编排与 SSE 流式 Profile 配置；工作流本地预览会给出需人工采用的字段映射候选；性能 Run 可呈现 TTFT、Token 计数来源/估算范围、生成窗 Token/s 和不可测原因。Profile 按步骤进入任务及 Run 快照；工作区可登记离线文本 Tokenizer Profile 并按模型别名自动匹配。精确计数需安装可选 `model-tokenizers` 依赖并提供本地资源（见 [离线依赖锁](requirements/windows-py311-web-tokenizers.txt)）；缺少运行库或匹配资源时显示带范围的通用估算。项目未内置常见模型词表。CV 性能步骤可配置并报告显式数据集图片/帧/像素/输入字节及实际响应字节/完整性；视觉 Token 和专属预处理器仍未实现。真实内网协议精度仍需按已验证接口/离线资产适配；已提供可执行任务包 1.2 的只读校验和 Windows 本机 `export-task` CLI 及“本机测试”页面离线任务包下载；结果包/导入与 Linux Worker 尚未交付，其中 Linux Worker 按计划放在二期。
+**当前状态：** 已有数据读取/映射、附件存储、cURL 单命令导入、真实 HTTP、多步骤绑定/提取、效果输入输出落盘/有界重试/续跑/失败子 Run、性能按次数或时长循环及两种测量范围，并提供 Python CLI。见[可运行配置示例](examples/local-execution/README.md)和[执行层交付说明](docs/development/unified-execution-delivery.md)。效果采集 ZIP 1.3、独立包校验、历史统计/性能百分位和 Run 采集字节配额已接通，见[采集与报告交付说明](docs/development/capture-report-delivery.md)。当前优先交付 Windows（源码安装与启动步骤见 [Windows 快速开始](docs/WINDOWS_QUICKSTART.md)；仓库尚非双击安装包）。本机页面可选择工作区中的 JSON 配置，确认目标后启动或停止效果与性能测试，续跑效果采集，并查看 Run 历史与报告。效果报告可查看逐用例输入输出，支持导出 Excel、JSON 和 ZIP 采集包。「请求调试」支持单条 cURL 与多命令文档候选导入、编辑和试发，也可从 CSV、JSON 或 JSONL 数据显式绑定字段并保存批量/多步骤任务；多步骤工作流支持托管附件、前序响应提取与后续绑定。效果任务可按 JSON 响应字段识别业务失败。页面已支持多步骤编排与 SSE 流式 Profile 配置；工作流本地预览会给出需人工采用的字段映射候选；性能 Run 可呈现 TTFT、Token 计数来源/估算范围、生成窗 Token/s 和不可测原因。Profile 按步骤进入任务及 Run 快照；工作区可登记离线文本 Tokenizer Profile 并按模型别名自动匹配。精确计数需安装可选 `model-tokenizers` 依赖并提供本地资源（见 [离线依赖锁](requirements/windows-py311-web-tokenizers.txt)）；缺少运行库或匹配资源时显示带范围的通用估算。项目未内置常见模型词表。CV 性能步骤可配置并报告显式数据集图片/帧/像素/输入字节及实际响应字节/完整性；视觉 Token 和专属预处理器仍未实现。真实内网协议精度仍需按已验证接口/离线资产适配；已提供可执行任务包 1.2 的只读校验和 Windows 本机 `export-task` CLI 及“本机测试”页面离线任务包下载；结果包/导入与 Linux Worker 尚未交付，其中 Linux Worker 按计划放在二期。
 
 ## 文档入口
+
+- [Windows 从 GitHub 拉取到首次启动/验证](docs/WINDOWS_QUICKSTART.md)
 
 - [项目需求、架构与工作流总览](docs/README.md)
 - [Codex 开发约束](docs/AGENTS.md)
@@ -43,7 +45,7 @@ AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试�
 - Windows 本机任务导出优先交付；Linux Worker 属于二期，届时通过标准 ZIP 任务包/结果包离线交换，不依赖两端网络互通。
 - 第一阶段并发硬上限为 100；自动 SSH/SFTP 传输属于后续阶段。
 - 效果测试逐条采集并导出脱敏业务输入输出；性能测试复用数据，支持请求数/持续时间二选一停止。
-- 本地 CLI 已支持效果有界重试/续跑/失败子 Run；性能不重试、不评价答案内容，默认完整链路，也可显式配置准备步骤与 ID 有效期后仅测业务调用。页面已支持运行已有配置及续跑效果采集，页面创建失败子 Run 和跨端包仍待实现。
+- 本地 CLI 已支持效果有界重试/续跑/失败子 Run；性能不重试、不评价答案内容，默认完整链路，也可显式配置准备步骤与 ID 有效期后仅测业务调用。页面已支持运行/续跑效果采集、按失败/未完成/所选用例创建子 Run；Windows 页面任务包导出已交付，跨端结果包和 Linux Worker 留待二期。
 - TTFT、ITL、token 吞吐量按协议能力和可信计数提供，blocking 接口不以完整响应耗时冒充 TTFT。
 - 真实凭据不能进入普通配置导出、任务包、日志、错误明细或报告。
 
@@ -74,12 +76,12 @@ PYTHONPATH=src python -m unittest discover -s tests/unit -v
 
 ## Windows 本机执行与报告
 
-开发环境在仓库根目录构建页面并安装 Web 依赖。Node.js 只在构建阶段使用。
+源码克隆的完整 Windows 环境、首次启动和安全验证步骤见 [Windows 快速开始](docs/WINDOWS_QUICKSTART.md)。开发环境在仓库根目录构建页面并安装 Web 依赖。Node.js 只在构建阶段使用。
 
 ```powershell
-npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend ci --ignore-scripts
 npm.cmd --prefix frontend run build
-python -m pip install -e ".[web]"
+python -m pip install -e ".[web,web-test]"
 python -m aiperf serve --workspace "D:\AI-PERF\runtime"
 ```
 

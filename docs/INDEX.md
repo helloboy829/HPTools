@@ -1,5 +1,7 @@
 # 文档目录
 
+- [Windows 源码安装与首次验证](WINDOWS_QUICKSTART.md)
+
 | 文件 | 内容 |
 |---|---|
 | 根目录 `README.md` | 仓库入口与文档导航 |

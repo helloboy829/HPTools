@@ -108,3 +108,10 @@ Windows 本批验证：全套单元测试 419 项通过、2 项跳过（`runtime
 一期离线发行检查已在当前 Windows 主机完成受控验证：前端生产构建成功；在临时干净源码副本构建 wheel，确认仅含当前 index 引用的 JS/CSS 两个静态资源；使用 `--no-index` 从本机 Windows wheelhouse 将该 wheel 安装到新 venv，再从仓库外启动已安装 CLI，首页、JS、CSS 与 health API 均返回 200/ok。wheel SHA-256：`d5cf892e37798ac569ec262f2eda7a6f879a1d3484a4dc5842ef39075807b8f8`。此验证证明该 wheelhouse/venv 路径可用，不等同于独立干净机器、严格物理断网、哈希化供应链/SBOM/许可证审核或升级回滚验收。
 
 本轮拟进行的 Edge 本机 GUI 页面验收被浏览器 origin 安全授权门拒绝；用户虽已授权使用浏览器，工具仍返回拒绝访问。遵守门禁，未尝试换 Chrome、CDP 或其他自动化绕过。页面功能的证据限于构建、API 集成和本地 CLI 安装烟测，真实 GUI 旅程仍开放。
+
+
+## Windows 源码试用说明（2026-12-09）
+
+新增 [Windows 快速开始](../WINDOWS_QUICKSTART.md)，明确从 GitHub clone/pull、Python 3.11 x64 与 Web extras、Node.js 仅用于构建 UI、Vue 构建、独立 workspace、loopback 启动、health check、首轮安全条件和排错。该说明面向源码试用，不表示仓库已发布安装程序或离线 wheelhouse。本轮再次在带 tokenizer 的环境验证 419 项通过、26 项因其它可选依赖/条件跳过；基础 Web 环境 419 项通过、2 项跳过。`npm ci --ignore-scripts`、Vite 生产构建、E4/E7/E9/F 和文档/差异空白检查通过。
+
+本轮清理了本任务生成的 acceptance workspace/wheel/venv、临时源码副本、根目录 `build/`/`dist/`、Vue 构建目录 `src/aiperf/web/dist/`、`frontend/node_modules/`，以及 runtime 中可识别的历史 wheel/preview/workspace/验证脚本和构建日志。保留可复用的 `runtime/web-dev` 与 `runtime/windows-py311-wheelhouse`。两个旧的 effect-details preview 日志被 Windows 文件锁占用，未强制删除。虽然用户随后明确授权使用 Edge/Chrome，本地 origin 仍被浏览器安全 gate 拒绝；工具要求不得改用另一浏览器或自动化绕过同一拒绝，因此未继续 GUI 操作。页面 GUI 全旅程仍由另一台机器/人工验收。

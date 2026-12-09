@@ -2,6 +2,8 @@
 
 ## 1. 支持边界
 
+源码克隆后的 Windows 试用/验收步骤、准确 Node/Vite 构建要求和安全边界见 [Windows 快速开始](WINDOWS_QUICKSTART.md)。当前 GitHub 仓库不附带 Windows 安装程序、Python wheelhouse 或预构建 dist；源码验证机需要按该指南安装构建依赖。
+
 - Windows：Conda/Python 应用，FastAPI 提供本机页面和 API；不要求 Docker，不要求 Node.js 运行时。
 - Linux：Docker Worker；不安装 Web 管理端，也不要求浏览器访问。
 - 两个平台的核心 Engine 源码一致；平台依赖锁定并分别准备离线依赖。
@@ -31,6 +33,8 @@
 真实项目依赖版本、镜像仓库地址和目标发行版目前没有资料，不在此文档填入未经验证的具体版本号。
 
 ## 3. Windows 安装/启动流程建议
+
+以下为正式离线发行的目标流程；对于从 GitHub 拉取源码进行试用，请勿将其误认为已有安装程序，使用 [Windows 快速开始](WINDOWS_QUICKSTART.md)。
 
 1. 验证安装包哈希与来源。
 2. 在批准路径创建应用目录、数据目录、日志目录和临时目录。

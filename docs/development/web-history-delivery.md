@@ -89,7 +89,7 @@ ruff format --isolated --check src/aiperf/cli.py src/aiperf/application/local_jo
 - 请求调试阶段在 Windows 验证从 cURL 导入和编辑到本机 HTTP 试发，再分别保存并执行效果和性能任务。浏览器验证效果 Run 的采集明细入口，并得到 3 个成功的性能事务。 HTTP、事务和性能采样窗口改用高精度单调时钟，本机复测得到非零 P95。`tests/unit/test_web_request_lab.py` 覆盖同源与授权校验、凭据遮盖、禁止自动重定向、互斥执行以及两种任务的保存和运行。
 - 单用例请求调试版通过 246 项单元及本机集成测试。该版本的 wheel 在仓库外的干净环境中通过本地依赖离线安装，验证请求调试、效果/性能执行和三种效果导出。
 - 批量绑定版通过 251 项单元及本机集成测试和 Vue 生产构建。集成测试覆盖批量映射、保存、效果运行、失败响应导出与性能数据循环。Edge 使用本机模拟接口验证从 cURL 导入、HTTP 200 试发、保存效果任务到报告显示 `VALIDATION_FAILURE` 和原响应。
-- 当前通过 CLI 创建失败子 Run。页面多步骤编排、SSE 指标、跨机任务/结果 ZIP 和 Linux Worker 待开发。批量绑定版的 Windows wheel 已在仓库外的干净 Python 环境中离线安装。由安装后的 CLI 启动服务，通过 API 验证 JSONL 预览、保存和执行，报告显示一条成功、一条 HTTP 200 业务失败。真实内网目标待验收。
+- 本交付批次当时通过 CLI 创建失败子 Run；后续页面多步骤编排、SSE 指标和任务包下载已另行交付。Linux Worker 与结果包/导入按当前决定延期二期。批量绑定版的 Windows wheel 已在仓库外的干净 Python 环境中离线安装。由安装后的 CLI 启动服务，通过 API 验证 JSONL 预览、保存和执行，报告显示一条成功、一条 HTTP 200 业务失败。真实内网目标待验收。
 
 ## 工作流字段映射建议（2026-12-09）
 
