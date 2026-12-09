@@ -90,3 +90,12 @@ Added JSON Schema Draft 2020-12 documents for the task manifest and payload, com
 This milestone now includes **Windows CLI task export plus preflight validation**. `aiperf export-task --config <absolute-json> --workspace <absolute-dir> --output <absolute-zip> --limits <absolute-json> --minimum-worker-version <version>` prepares local inputs without reading credential values or creating an executable Transport, includes referenced content-addressed attachments/Tokenizer/CA assets, records child selection lineage, validates the temporary 1.2 ZIP and atomically publishes without overwriting an existing destination. Tests use generated local data and do not send network requests.
 
 This does **not** deliver Web download integration, Worker-side secret injection or execution, a Linux Docker image, result package/import/idempotency, or Windows/Linux round-trip. Linux Worker is scheduled for phase two. Hashes do not authenticate a sender. Microsoft Edge visual acceptance remains blocked on local-origin browser approval; no browser was used for this CLI batch.
+
+
+## Windows 页面任务包下载（2026-12-09）
+
+“本机测试”页现在可对当前所选的已校验配置下载 1.2 可执行任务 ZIP，即使该 Run ID 已执行、不能再次启动也可导出。页面先展示授权目标，并要求用户勾选授权；同源 API 同时要求严格布尔确认和预览摘要。若配置变更则拒绝导出并要求刷新。导出复用已经读入的配置对象，避免校验摘要与导出配置之间的重读竞态；导出本身不创建 Transport、不解析密钥值、不发目标请求，也不改变 Run 状态。ZIP 包含必要数据与附件。
+
+页面导出复用效果 ZIP 的单并发下载槽与临时目录生命周期，设置固定包大小限制；完成或异常都会清理临时文件并释放槽，客户端取消时等待后台打包结束后再清理。Worker 最低版本元数据当前写入 `0.1.0`，仅为协议字段占位，不代表 Linux Worker 已交付或兼容性已验收。
+
+Windows 本批验证：全套单元测试 419 项通过、2 项跳过（`runtime/web-dev`，Python 3.11）；本机测试页面 API 测试覆盖 ZIP 回验、过期摘要、严格授权、同源拒绝与不触发网络/Run。`npm ci --ignore-scripts` 按锁文件安装后 `npm run build` 通过，未报告依赖漏洞；改动 Python 文件 Ruff 检查/格式检查和 `git diff --check` 通过。未做真实浏览器点击验收。Linux Worker、结果包/导入、跨端执行与二期事项继续延期。

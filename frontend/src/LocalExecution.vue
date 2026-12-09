@@ -10,6 +10,7 @@ const confirmed = ref(false)
 const execution = ref(null)
 const loading = ref(true)
 const submitting = ref(false)
+const downloading = ref(false)
 const error = ref('')
 const monitorError = ref(false)
 const active = computed(() => ['running', 'stopping'].includes(execution.value?.status))
@@ -103,6 +104,37 @@ function stop() {
   void mutate(`/api/v1/local-runs/${execution.value.execution_id}/stop`, {})
 }
 
+async function downloadTask() {
+  if (!confirmed.value || !job.value || active.value || downloading.value) return
+  downloading.value = true
+  error.value = ''
+  try {
+    const response = await fetch('/api/v1/local-jobs/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: file.value, sha256: job.value.sha256, authorized: true }),
+    })
+    if (!response.ok) {
+      const payload = await response.json()
+      throw new Error(payload.error?.message ?? '任务包导出失败，请重试。')
+    }
+    const blob = await response.blob()
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${job.value.run_id}.aiperf-task.zip`
+    document.body.append(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+    confirmed.value = false
+  } catch (problem) {
+    error.value = problem.message
+  } finally {
+    downloading.value = false
+  }
+}
+
 watch(() => props.selectedJob, selected => {
   if (selected) void refresh(true, selected.file)
 })
@@ -115,12 +147,12 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
   <section class="panel execution" aria-labelledby="execution-title">
     <div class="section-heading">
       <h2 id="execution-title">本机测试</h2>
-      <button class="button" type="button" :disabled="loading || submitting" @click="refresh(true)">刷新配置</button>
+      <button class="button" type="button" :disabled="loading || submitting || downloading" @click="refresh(true)">刷新配置</button>
     </div>
     <div class="execution-body">
       <div v-if="files.length" class="job-picker">
         <label for="job-file">任务配置</label>
-        <select id="job-file" v-model="file" :disabled="loading || submitting" @change="refresh()">
+        <select id="job-file" v-model="file" :disabled="loading || submitting || downloading" @change="refresh()">
           <option v-for="name in files" :key="name" :value="name">{{ name }}</option>
         </select>
       </div>
@@ -139,13 +171,20 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
           </div>
         </dl>
         <p class="job-origins"><strong>授权目标</strong><code v-for="origin in job.allowed_origins" :key="origin">{{ origin }}</code></p>
-        <div v-if="job.action" class="execution-actions">
-          <label><input v-model="confirmed" type="checkbox" :disabled="active || submitting"> 我已获准对上述目标执行此测试</label>
-          <button class="button primary" type="button" :disabled="active || !confirmed || submitting" @click="start">
+        <div class="execution-actions">
+          <label>
+            <input v-model="confirmed" type="checkbox" :disabled="active || submitting || downloading">
+            我已获准对上述目标进行测试或导出任务包
+          </label>
+          <button v-if="job.action" class="button primary" type="button" :disabled="active || !confirmed || submitting || downloading" @click="start">
             {{ job.action === 'resume' ? '续跑效果采集' : `启动${kindName(job.test_kind)}` }}
           </button>
+          <button class="button" type="button" :disabled="active || !confirmed || submitting || downloading" @click="downloadTask">
+            {{ downloading ? '正在生成任务包…' : '下载离线任务包' }}
+          </button>
         </div>
-        <p v-else class="muted">此运行 ID 已使用。要重新测试，请在配置文件中设置新的运行 ID。</p>
+        <p class="muted">ZIP 包含执行配置、数据和附件，不包含密钥值；下载不会启动测试。</p>
+        <p v-if="!job.action" class="muted">此运行 ID 已使用。要重新测试，请在配置文件中设置新的运行 ID。</p>
       </template>
       <p v-if="error" class="failed execution-error" role="alert">{{ error }}</p>
       <p v-if="monitorError" class="failed execution-error" role="alert">执行状态暂时无法读取，正在重试。</p>

@@ -2,9 +2,15 @@
 
 import asyncio
 import json
+import tempfile
+import zipfile
+from io import BytesIO
+from pathlib import Path
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import patch
 
+from aiperf.packages.common import PackageLimits
+from aiperf.packages.task_validation import validate_task_package
 from tests.unit import test_effect_execution, test_local_cli
 from tests.unit.test_web_history import WEB_INSTALLED
 
@@ -75,6 +81,62 @@ class LocalWebExecutionTests(IsolatedAsyncioTestCase):
         return client.post(
             "/api/v1/local-runs", json=payload, headers={"Origin": self.ui_origin}
         )
+
+    async def test_task_package_export_downloads_without_running_job(self):
+        config = self.config()
+        client = self.connect()
+        payload = self.payload(client, config)
+        response = client.post(
+            "/api/v1/local-jobs/export",
+            json={
+                "file": payload["file"],
+                "sha256": payload["sha256"],
+                "authorized": True,
+            },
+            headers={"Origin": self.ui_origin},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["content-type"], "application/zip")
+        self.assertIn("attachment;", response.headers["content-disposition"])
+        self.assertEqual(response.content[:2], b"PK")
+        with zipfile.ZipFile(BytesIO(response.content)) as package:
+            self.assertIn("manifest.json", package.namelist())
+            self.assertIn("task.json", package.namelist())
+        with tempfile.TemporaryDirectory() as directory:
+            package_path = Path(directory) / "download.aiperf-task.zip"
+            package_path.write_bytes(response.content)
+            validate_task_package(
+                package_path, PackageLimits(20_000, 64 << 20, 512 << 20, 520 << 20, 100)
+            )
+        self.assertEqual(self.calls, [])
+        self.assertFalse((self.root / "runs").exists())
+
+    async def test_task_package_export_requires_same_origin_authorization_and_fresh_hash(
+        self,
+    ):
+        config = self.config()
+        client = self.connect()
+        payload = self.payload(client, config)
+        endpoint = "/api/v1/local-jobs/export"
+        body = {"file": config.name, "sha256": payload["sha256"], "authorized": True}
+        for headers in ({}, {"Origin": "https://other.example"}):
+            self.assertEqual(
+                client.post(endpoint, json=body, headers=headers).status_code, 403
+            )
+        authorized = {"Origin": self.ui_origin}
+        for value in (False, "true"):
+            result = client.post(
+                endpoint, json={**body, "authorized": value}, headers=authorized
+            )
+            self.assertEqual(result.status_code, 422)
+        config.write_text(
+            config.read_text(encoding="utf-8").replace('"local"', '"changed"'),
+            encoding="utf-8",
+        )
+        result = client.post(endpoint, json=body, headers=authorized)
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(result.json()["error"]["code"], "JOB_CHANGED")
+        self.assertEqual(self.calls, [])
 
     async def wait_terminal(self, client):
         async with asyncio.timeout(5):

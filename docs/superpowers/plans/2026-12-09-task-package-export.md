@@ -61,7 +61,7 @@
 
 ## Deferred
 
-- UI package export/download integration.
+- (Delivered 2026-12-09) UI package export/download integration; see `docs/development/unified-execution-delivery.md`.
 - Linux Worker, local secret-provider interface, result package/export/import/idempotency.
 - Actual Windows/Linux cross-platform round-trip and offline wheelhouse/container acceptance.
 - Signatures/authenticity; SHA-256 detects digest mismatch but does not prove sender identity.

@@ -310,6 +310,7 @@ def export_task_package(
     minimum_worker_version: str,
     app_version: str = _APP_VERSION,
     engine_version: str = _ENGINE_VERSION,
+    document: dict | None = None,
 ) -> dict:
     """Export one validated local job without resolving credentials or sending requests."""
     for path in (config_path, workspace, destination):
@@ -324,7 +325,7 @@ def export_task_package(
     if not destination.parent.is_dir():
         raise ValueError("task export destination directory must exist")
 
-    prepared = prepare_export_job(config_path, workspace)
+    prepared = prepare_export_job(config_path, workspace, document=document)
     config = prepared.config
     cases = prepared.cases
     workflow = prepared.workflow

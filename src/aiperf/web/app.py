@@ -28,7 +28,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from aiperf.assets import AssetStore
 from aiperf.errors import AIperfError
-from aiperf.packages import PackageError
+from aiperf.packages import PackageError, PackageLimits, export_task_package
 from aiperf.persistence.run_store import RunStoreError
 
 from .datasets import DatasetService
@@ -145,6 +145,13 @@ class RerunEffect(BaseModel):
         | None
     ) = None
     retry: RetryInput | None = None
+
+
+class ExportLocalJob(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    file: Annotated[str, Field(min_length=5, max_length=255)]
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    authorized: StrictBool
 
 
 class StartLocalRun(BaseModel):
@@ -504,6 +511,76 @@ def create_app(workspace: Path, *, dist: Path = DIST) -> FastAPI:
     @app.get("/api/v1/local-jobs/preview")
     def preview(file: Annotated[str, Query(min_length=5, max_length=255)]):
         return prepare(file).facts
+
+    @app.post(
+        "/api/v1/local-jobs/export",
+        dependencies=[Depends(require_same_origin)],
+    )
+    async def export_local_job(request: Request):
+        payload = await read_payload(request, ExportLocalJob, max_input=4096)
+        if not payload.authorized:
+            raise LocalJobError(
+                422, "AUTHORIZATION_REQUIRED", "请确认有权将任务及附件导出供离线执行。"
+            )
+        job = await asyncio.to_thread(prepare, payload.file)
+        if job.facts["sha256"] != payload.sha256:
+            raise LocalJobError(409, "JOB_CHANGED", "配置已变化，请刷新后重新导出。")
+        if not download_slot.acquire(blocking=False):
+            raise LocalJobError(409, "EXPORT_BUSY", "另一个下载正在生成，请稍后重试。")
+        temporary = None
+        try:
+            temporary_root = local.workspace / "temp"
+            temporary_root.mkdir(parents=True, exist_ok=True)
+            if (
+                temporary_root.is_symlink()
+                or temporary_root.resolve(strict=True) != temporary_root
+            ):
+                raise LocalJobError(503, "TEMP_PATH_INVALID", "本机临时目录不可用。")
+            temporary = TemporaryDirectory(prefix="task-export-", dir=temporary_root)
+            path = Path(temporary.name) / f"{job.facts['run_id']}.aiperf-task.zip"
+            limits = PackageLimits(20_000, 64 << 20, 512 << 20, 520 << 20, 100)
+            export = asyncio.create_task(
+                asyncio.to_thread(
+                    export_task_package,
+                    job.path,
+                    local.workspace,
+                    path,
+                    limits,
+                    minimum_worker_version="0.1.0",
+                    document=job.document,
+                )
+            )
+            try:
+                await asyncio.shield(export)
+            except asyncio.CancelledError:
+                await export
+                raise
+            except PackageError as exc:
+                if exc.code == "PACKAGE_LIMIT_EXCEEDED":
+                    raise LocalJobError(
+                        413, "PACKAGE_LIMIT_EXCEEDED", "任务包超出本机页面导出上限。"
+                    ) from None
+                raise LocalJobError(
+                    422,
+                    "TASK_EXPORT_FAILED",
+                    "无法生成任务包，请检查配置、数据和附件。",
+                ) from None
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+                raise LocalJobError(
+                    422,
+                    "TASK_EXPORT_FAILED",
+                    "无法生成任务包，请检查配置、数据和附件。",
+                ) from None
+            download = TemporaryDownload(
+                path, "application/zip", temporary, download_slot
+            )
+            temporary = None
+            return download
+        except BaseException:
+            if temporary is not None:
+                await asyncio.to_thread(temporary.cleanup)
+            download_slot.release()
+            raise
 
     @app.get("/api/v1/local-execution")
     async def current_execution():

@@ -455,7 +455,9 @@ def load_job(
     )
 
 
-def prepare_export_job(path: Path, workspace: Path) -> PreparedExportJob:
+def prepare_export_job(
+    path: Path, workspace: Path, *, document: dict | None = None
+) -> PreparedExportJob:
     """Validate local task inputs without resolving credentials or creating Transport."""
     (
         config,
@@ -470,6 +472,7 @@ def prepare_export_job(path: Path, workspace: Path) -> PreparedExportJob:
     ) = load_job(
         path,
         workspace,
+        document=document,
         resolve_credentials=False,
         create_transport=False,
     )
