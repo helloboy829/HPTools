@@ -551,7 +551,7 @@ def _validate_task(document, manifest, archive, file_entries, limits):
                 for case_id in selected
             )
             and len(set(selected)) == len(selected)
-            and set(selected).issubset(case_ids),
+            and set(selected) == case_ids,
             "invalid_task_lineage",
         )
     assets = task["assets"]

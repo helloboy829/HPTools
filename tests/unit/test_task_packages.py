@@ -133,7 +133,7 @@ def _archive(
     )
     task_document = task or _task()
     task_document["task"]["dataset"]["sha256"] = _sha(dataset)
-    task_document["task"]["dataset"]["case_count"] = 1
+    task_document["task"]["dataset"]["case_count"] = len(dataset.splitlines())
     task_bytes = (
         raw_task_bytes if raw_task_bytes is not None else _canonical(task_document)
     )
@@ -542,6 +542,34 @@ class TaskPackageValidationTests(unittest.TestCase):
             "https://unapproved.example.invalid/run"
         )
         _archive(self.path, task=document)
+        with self.assertRaises(PackageError):
+            validate_task_package(self.path, self.limits)
+
+    def test_selected_case_lineage_accepts_exact_dataset_cases(self):
+        document = _task()
+        document["task"]["lineage"] = {
+            "parent_run_id": "parent-01",
+            "root_run_id": "root-01",
+            "parent_snapshot_sha256": "a" * 64,
+            "selected_case_ids": ["case-1"],
+        }
+        _archive(self.path, task=document)
+        result = validate_task_package(self.path, self.limits)
+        self.assertEqual(result["case_count"], 1)
+
+    def test_selected_case_lineage_rejects_extra_dataset_cases(self):
+        document = _task()
+        document["task"]["lineage"] = {
+            "parent_run_id": "parent-01",
+            "root_run_id": "root-01",
+            "parent_snapshot_sha256": "a" * 64,
+            "selected_case_ids": ["case-1"],
+        }
+        dataset = (
+            b'{"case_id":"case-1","values":{"prompt":"one"}}\n'
+            b'{"case_id":"case-2","values":{"prompt":"two"}}\n'
+        )
+        _archive(self.path, task=document, dataset_bytes=dataset)
         with self.assertRaises(PackageError):
             validate_task_package(self.path, self.limits)
 

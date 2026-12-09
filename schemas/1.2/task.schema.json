@@ -338,7 +338,8 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256
-                  }
+                  },
+                  "description": "Exact case IDs in the task dataset. Application validation requires set equality so a child rerun cannot execute unselected parent cases."
                 },
                 "parent_snapshot_sha256": {
                   "$ref": "#/$defs/sha256"

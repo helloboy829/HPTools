@@ -50,7 +50,7 @@
 
 - [x] Add `validate-task --package <absolute-path> --limits <absolute-json-path>` and retain the existing `validate-capture` contract unchanged.
 - [x] Test CLI success/failure exit codes and generic safe diagnostics.
-- [x] Run focused package tests (33 cases), full unit suite (395 pass, 2 optional skips), Ruff baseline/touched-file checks, schema JSON parse check, and `git diff --check`.
+- [x] Run focused package tests (35 cases), full unit suite (397 pass, 2 optional skips), Ruff baseline/touched-file checks, schema JSON parse check, and `git diff --check`.
 
 ### Task 4: Documentation and bounded delivery
 
