@@ -58,7 +58,7 @@ AI-PERF 是面向离线内网 AI API / AI 组件的跨平台测试工具。效�
 从同一 DatasetVersion 创建性能任务 -> 选择请求数（如 300）或时长（如 600 秒）-> 配置并发/超时 -> 循环用例执行 -> 保存通用指标与可测的 AI 指标。TTFT 需流式协议证据；blocking 耗时不能替代。
 
 ### Linux 执行
-创建任务 -> 选择 Linux -> 校验任务配置与数据集 -> 导出任务 ZIP -> 经堡垒机上传 Linux -> Linux Worker 校验并执行 -> 生成结果 ZIP -> 经堡垒机下载 -> Windows 导入结果 ZIP -> 统一报告展示。
+（二期）创建任务 -> 选择 Linux -> 校验任务配置与数据集 -> 导出任务 ZIP -> 经堡垒机上传 Linux -> Linux Worker 校验并执行 -> 生成结果 ZIP -> 经堡垒机下载 -> Windows 导入结果 ZIP -> 统一报告展示。本期已有 Windows CLI 任务包导出，但尚无 Linux Worker 或结果包导入。
 
 ## 5. 当前明确的边界
 

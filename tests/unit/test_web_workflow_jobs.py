@@ -555,6 +555,7 @@ class WorkflowJobApiTests(unittest.TestCase):
             _profiles,
             _cv_profiles,
             _tokenizers,
+            _verified_assets,
         ) = load_job(job_path, Path(self.temporary.name))
         self.assertEqual(cases[0].case_id, "case-1")
         self.assertIn(self.asset["asset_id"], transport._assets)

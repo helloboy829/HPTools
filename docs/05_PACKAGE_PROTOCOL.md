@@ -227,9 +227,9 @@ Windows 导入流程：验证 ZIP → 验证 manifest/哈希/关联 → 暂存�
 
 ### 9.2 1.2 可执行任务包预检（部分实现）
 
-1.2 已新增任务 manifest/task JSON Schema 和布局说明，复用 1.2 `run-policy`。`aiperf validate-task` 以只读方式验证 task ZIP 的成员路径/类型、压缩与容量限制、manifest 文件表、SHA-256 清单、任务快照摘要、JSONL Dataset、显式目标授权、工作流模型、业务凭据引用、附件/Tokenizer 资源引用和 effect/performance 策略组合。验证不解压文件、不发网络请求，结果仅返回安全元数据。
+1.2 已新增任务 manifest/task JSON Schema 和布局说明，复用 1.2 `run-policy`。`aiperf validate-task` 以只读方式验证 task ZIP 的成员路径/类型、压缩与容量限制、manifest 文件表、SHA-256 清单、任务快照摘要、JSONL Dataset、显式目标授权、工作流模型、业务凭据引用、附件/Tokenizer 资源引用和 effect/performance 策略组合。验证不解压文件、不发网络请求，结果仅返回安全元数据。Windows CLI `export-task` 将读取本地任务配置，在不解析凭据值、不创建可执行 Transport 的路径中验证数据集与资源，生成 1.2 包并在原子发布前回验。子 Run 保留父快照摘要、选择模式、精确选择用例及来源 attempt 索引。
 
-此能力目前只验证人工构造的 1.2 task 包。Windows 尚不能导出该包；Linux Worker、Worker 能力协商、执行恢复、结果 ZIP、结果导入及幂等尚未实现。1.0/1.1 原义保持不变；不得将效果采集 ZIP 1.3 当作可执行包，也不得把预检通过宣称为 Worker 可运行。
+当前阶段交付 Windows 本机 CLI 导出。Linux Worker、Worker 能力协商、跨端执行验收、执行恢复、结果 ZIP、结果导入及幂等安排在二期或后续范围；不得把本期导出/预检通过宣称为 Linux Worker 可运行。1.0/1.1 原义保持不变；不得将效果采集 ZIP 1.3 当作可执行包。
 
 命令示例（limits 文件需提供全部正整数/压缩比上限字段）：
 

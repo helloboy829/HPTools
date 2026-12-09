@@ -7,12 +7,12 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from aiperf.application.local_job import execute_job, read_json
-from aiperf.application.local_job import load_job as load_job
-from aiperf.application.local_job import relative_file as relative_file
+from aiperf.application.local_job import execute_job, load_job, read_json, relative_file
 from aiperf.assets import AssetStore
 from aiperf.errors import AIperfError
 from aiperf.persistence.run_store import RunStore
+
+__all__ = ["load_job", "main", "read_json", "relative_file"]
 
 
 def main(argv=None) -> int:
@@ -28,6 +28,7 @@ def main(argv=None) -> int:
             "export-capture",
             "validate-capture",
             "validate-task",
+            "export-task",
             "serve",
         ),
     )
@@ -39,6 +40,9 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--package", type=Path)
     parser.add_argument("--limits", type=Path)
+    parser.add_argument("--minimum-worker-version")
+    parser.add_argument("--app-version", default="0.1.0")
+    parser.add_argument("--engine-version", default="0.1.0")
     parser.add_argument("--include-assets", action="store_true")
     parser.add_argument("--allow-missing", action="store_true")
     args = parser.parse_args(argv)
@@ -64,6 +68,35 @@ def main(argv=None) -> int:
                     "validation requires package and absolute limits paths"
                 )
             result = validator(args.package, PackageLimits(**read_json(args.limits)))
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
+        if args.command == "export-task":
+            from aiperf.packages.common import PackageLimits
+            from aiperf.packages.task_export import export_task_package
+
+            if (
+                args.config is None
+                or not args.config.is_absolute()
+                or args.workspace is None
+                or not args.workspace.is_absolute()
+                or args.output is None
+                or not args.output.is_absolute()
+                or args.limits is None
+                or not args.limits.is_absolute()
+                or not args.minimum_worker_version
+            ):
+                raise ValueError(
+                    "task export requires absolute config, workspace, output, limits and minimum worker version"
+                )
+            result = export_task_package(
+                args.config,
+                args.workspace,
+                args.output,
+                PackageLimits(**read_json(args.limits)),
+                minimum_worker_version=args.minimum_worker_version,
+                app_version=args.app_version,
+                engine_version=args.engine_version,
+            )
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if args.workspace is None or not args.workspace.is_absolute():

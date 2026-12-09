@@ -45,6 +45,7 @@ def _task(test_kind="effect"):
                 "concurrency": 2,
                 "connect_timeout_seconds": 2,
                 "request_timeout_seconds": 10,
+                "transaction_timeout_seconds": 20,
                 "dataset_mode": "sequential" if test_kind == "effect" else "cycle",
                 "stop_condition": {"kind": "dataset_once"}
                 if test_kind == "effect"
@@ -149,6 +150,35 @@ def _archive(
         }
         for name, data in files.items()
     ]
+    task = task_document["task"]
+    capabilities = {"jsonl-dataset"}
+    if task["test_kind"] == "effect":
+        capabilities.add("effect-capture")
+    else:
+        capabilities.add("dataset-cycle")
+        if task["execution"]["stop_condition"]["kind"] == "duration":
+            capabilities.add("duration-stop")
+        if task["policy"]["measurement_scope"] == "call_only":
+            capabilities.add("call-only")
+        if task["streaming_profiles"]:
+            capabilities.add("sse-metrics")
+        if task["cv_profiles"]:
+            capabilities.add("cv-metrics")
+        if task["tokenizer_profiles"]:
+            capabilities.add("tokenizer-profile")
+    if task["workflow"]["bindings"] or task["workflow"]["extractions"]:
+        capabilities.add("request-bindings")
+    if any(
+        step["body"]["kind"] == "multipart"
+        for step in task["workflow"]["request"]["steps"]
+    ):
+        capabilities.add("multipart")
+    if task["assets"]:
+        capabilities.add("external-assets")
+    if task["target"].get("ca_asset_id"):
+        capabilities.add("custom-ca")
+    if task["lineage"]:
+        capabilities.add("child-rerun")
     manifest = {
         "format": "aiperf-package",
         "kind": "task",
@@ -158,7 +188,7 @@ def _archive(
         "producer": {"app_version": "0.1.0", "engine_version": "0.1.0"},
         "compatibility": {
             "minimum_worker_version": "0.1.0",
-            "required_capabilities": ["effect-capture", "request-bindings"],
+            "required_capabilities": sorted(capabilities),
         },
         "task_id": TASK_ID,
         "task_snapshot_sha256": _sha(task_bytes),
@@ -224,6 +254,33 @@ class TaskPackageValidationTests(unittest.TestCase):
         total_limits = PackageLimits(16, 1024 * 1024, 128, 2 * 1024 * 1024, 20)
         with self.assertRaises(PackageError):
             validate_task_package(self.path, total_limits)
+
+    def test_rejects_missing_required_effect_capability(self):
+        _archive(
+            self.path,
+            manifest_updates={
+                "compatibility": {
+                    "minimum_worker_version": "0.1.0",
+                    "required_capabilities": ["jsonl-dataset"],
+                }
+            },
+        )
+        with self.assertRaises(PackageError):
+            validate_task_package(self.path, self.limits)
+
+    def test_rejects_lineage_attempts_not_matching_selected_cases(self):
+        document = _task()
+        document["task"]["lineage"] = {
+            "parent_run_id": "parent-01",
+            "root_run_id": "root-01",
+            "parent_snapshot_sha256": "a" * 64,
+            "selection_mode": "explicit",
+            "selected_case_ids": ["case-1"],
+            "source_attempts": {"other-case": [1]},
+        }
+        _archive(self.path, task=document)
+        with self.assertRaises(PackageError):
+            validate_task_package(self.path, self.limits)
 
     def test_validates_task_package_and_returns_only_safe_metadata(self):
         _archive(self.path)
@@ -551,7 +608,9 @@ class TaskPackageValidationTests(unittest.TestCase):
             "parent_run_id": "parent-01",
             "root_run_id": "root-01",
             "parent_snapshot_sha256": "a" * 64,
+            "selection_mode": "explicit",
             "selected_case_ids": ["case-1"],
+            "source_attempts": {"case-1": [1]},
         }
         _archive(self.path, task=document)
         result = validate_task_package(self.path, self.limits)
@@ -563,7 +622,9 @@ class TaskPackageValidationTests(unittest.TestCase):
             "parent_run_id": "parent-01",
             "root_run_id": "root-01",
             "parent_snapshot_sha256": "a" * 64,
+            "selection_mode": "explicit",
             "selected_case_ids": ["case-1"],
+            "source_attempts": {"case-1": [1]},
         }
         dataset = (
             b'{"case_id":"case-1","values":{"prompt":"one"}}\n'

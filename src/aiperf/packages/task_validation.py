@@ -260,6 +260,39 @@ def _validate_policy(task, kind):
         )
 
 
+def _required_capabilities(task):
+    kind = task["test_kind"]
+    required = {"jsonl-dataset"}
+    if kind == "effect":
+        required.add("effect-capture")
+    else:
+        required.add("dataset-cycle")
+        if task["execution"]["stop_condition"]["kind"] == "duration":
+            required.add("duration-stop")
+        if task["policy"]["measurement_scope"] == "call_only":
+            required.add("call-only")
+        if task["streaming_profiles"]:
+            required.add("sse-metrics")
+        if task["cv_profiles"]:
+            required.add("cv-metrics")
+        if task["tokenizer_profiles"]:
+            required.add("tokenizer-profile")
+    workflow = task["workflow"]
+    if workflow["bindings"] or workflow["extractions"]:
+        required.add("request-bindings")
+    if any(
+        step["body"]["kind"] == "multipart" for step in workflow["request"]["steps"]
+    ):
+        required.add("multipart")
+    if task["assets"]:
+        required.add("external-assets")
+    if task["target"].get("ca_asset_id"):
+        required.add("custom-ca")
+    if task["lineage"]:
+        required.add("child-rerun")
+    return required
+
+
 def _validate_task(document, manifest, archive, file_entries, limits):
     _require(
         isinstance(document, dict) and set(document) == _TASK_FIELDS,
@@ -287,7 +320,7 @@ def _validate_task(document, manifest, archive, file_entries, limits):
     _require(
         isinstance(target, dict)
         and set(target).issubset(
-            {"allowed_origins", "authorization_acknowledged", "base_url"}
+            {"allowed_origins", "authorization_acknowledged", "base_url", "ca_asset_id"}
         )
         and {"allowed_origins", "authorization_acknowledged"}.issubset(target)
         and target["authorization_acknowledged"] is True,
@@ -307,6 +340,7 @@ def _validate_task(document, manifest, archive, file_entries, limits):
         "concurrency",
         "connect_timeout_seconds",
         "request_timeout_seconds",
+        "transaction_timeout_seconds",
         "dataset_mode",
         "stop_condition",
     }
@@ -325,7 +359,11 @@ def _validate_task(document, manifest, archive, file_entries, limits):
         type(execution["concurrency"]) is int and 1 <= execution["concurrency"] <= 100,
         "invalid_task_execution",
     )
-    for name in ("connect_timeout_seconds", "request_timeout_seconds"):
+    for name in (
+        "connect_timeout_seconds",
+        "request_timeout_seconds",
+        "transaction_timeout_seconds",
+    ):
         _require(
             type(execution[name]) in (int, float) and 0 < execution[name] <= 86400,
             "invalid_task_execution",
@@ -531,7 +569,9 @@ def _validate_task(document, manifest, archive, file_entries, limits):
                 "parent_run_id",
                 "root_run_id",
                 "parent_snapshot_sha256",
+                "selection_mode",
                 "selected_case_ids",
+                "source_attempts",
             },
             "invalid_task_lineage",
         )
@@ -540,6 +580,10 @@ def _validate_task(document, manifest, archive, file_entries, limits):
         _require(
             isinstance(lineage["parent_snapshot_sha256"], str)
             and _HASH.fullmatch(lineage["parent_snapshot_sha256"]),
+            "invalid_task_lineage",
+        )
+        _require(
+            lineage["selection_mode"] in {"explicit", "failed_or_unfinished"},
             "invalid_task_lineage",
         )
         selected = lineage["selected_case_ids"]
@@ -554,9 +598,22 @@ def _validate_task(document, manifest, archive, file_entries, limits):
             and set(selected) == case_ids,
             "invalid_task_lineage",
         )
+        source_attempts = lineage["source_attempts"]
+        _require(
+            isinstance(source_attempts, dict)
+            and set(source_attempts) == set(selected)
+            and all(
+                isinstance(attempts, list)
+                and all(type(index) is int and index >= 1 for index in attempts)
+                and len(set(attempts)) == len(attempts)
+                for attempts in source_attempts.values()
+            ),
+            "invalid_task_lineage",
+        )
     assets = task["assets"]
     _require(isinstance(assets, list) and len(assets) <= 100000, "invalid_task_assets")
     known_assets = set()
+    asset_kinds = {}
     for asset in assets:
         _require(
             isinstance(asset, dict)
@@ -598,7 +655,21 @@ def _validate_task(document, manifest, archive, file_entries, limits):
             and file_entries[asset_path]["sha256"] == asset["sha256"],
             "task_asset_file_mismatch",
         )
+        _require(asset_id not in asset_kinds, "duplicate_task_asset")
         known_assets.add(asset_id)
+        asset_kinds[asset_id] = asset["kind"]
+    ca_asset_id = target.get("ca_asset_id")
+    _require(
+        ca_asset_id is None
+        or ca_asset_id in known_assets
+        and asset_kinds[ca_asset_id] == "ca_certificate",
+        "invalid_ca_asset_reference",
+    )
+    _require(
+        ("custom-ca" in manifest["compatibility"]["required_capabilities"])
+        == (ca_asset_id is not None),
+        "ca_capability_mismatch",
+    )
     _require(
         {name for name in file_entries if name.startswith("assets/")}
         == {f"assets/{asset_id}" for asset_id in known_assets},
@@ -760,7 +831,9 @@ def _validate_task(document, manifest, archive, file_entries, limits):
             == transport_limits.connect_timeout_seconds
             and execution["request_timeout_seconds"]
             == transport_limits.total_timeout_seconds
-            and execution["concurrency"] <= transport_limits.max_connections,
+            and execution["concurrency"] <= transport_limits.max_connections
+            and execution["transaction_timeout_seconds"]
+            >= execution["request_timeout_seconds"],
             "execution_transport_limit_mismatch",
         )
     except (ValueError, TypeError, KeyError):
@@ -970,6 +1043,11 @@ def validate_task_package(path: Path, limits: PackageLimits) -> dict:
             task_document = strict_json(task_bytes)
             case_count = _validate_task(
                 task_document, manifest, archive, file_entries, limits
+            )
+            required_for_task = _required_capabilities(task_document["task"])
+            _require(
+                required_for_task.issubset(set(caps)),
+                "required_capability_missing",
             )
             return {
                 "package_id": manifest["package_id"],

@@ -20,7 +20,7 @@
 - 数据目录及日志目录说明；不得默认写进安装程序目录或当前工作目录。
 - SBOM/依赖清单和 SHA-256 校验文件。
 
-### Linux Worker 交付
+### Linux Worker 交付（二期）
 
 - 按目标 Linux 架构预构建的 Docker 镜像归档文件。
 - Worker CLI、任务/结果 Schema、依赖锁和镜像摘要。

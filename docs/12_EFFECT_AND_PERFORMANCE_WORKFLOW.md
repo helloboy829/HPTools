@@ -12,7 +12,7 @@
 | 效果测试 | 每条用例采集可关联的输入、原始业务输出和执行事实，支持完整导出 | 本地工作流/输入输出/attempt/续跑与采集 ZIP 1.3 已接通；支持独立校验及 Run 采集字节配额 |
 | 性能测试 | 固定并发下支持请求数或持续时间二选一停止，循环同一 DatasetVersion | 本地 CLI 已支持 count/duration 循环、完整链路/仅业务调用；持久化 DatasetVersion 管理尚待开发 |
 | AI 指标 | 通用 HTTP 指标必需，TTFT/token 指标按接口能力提供 | 已有 HTTP 事实、事务吞吐及 P50/P90/P95/P99；SSE/AI 指标尚未实现，TTFT 明确不可测 |
-| 跨端执行 | Windows/Linux 共享核心，离线 ZIP 双向交换 | 任务/结果包仍为草案，无 Worker；已有只读效果采集包，不提供跨端执行 |
+| 跨端执行 | Windows/Linux 共享核心，离线 ZIP 双向交换 | 已有 1.2 task Schema/只读校验及 Windows CLI 导出；Linux Worker、结果包/导入仍未交付，按二期推进；效果采集包独立且不提供跨端执行 |
 
 本文件与 01–09 的同步修订取代旧的“首期唯一固定请求数”和“所有 Run 默认不保存正文”约束。已经确认的是用户流程；具体字段命名、时间窗与收尾策略为下文的**建议实现基线**，不是对现有功能的描述。旧实施计划只记录当时已完成的代码范围。
 
@@ -168,7 +168,7 @@ Windows 本机效果报告提供用例分页、尝试切换、按步骤预览输
 4. **Windows 页面**：导入、预览/绑定、效果采集、从同一数据集创建性能 Run、按次数/时长切换、结果下载；干净离线机器无 Node/CDN 可用。
 5. **Linux 与交付**：新协议草案、能力拒绝、独立 Worker、离线镜像、采集/性能结果包回传、断电/中断恢复验证。
 
-本地 CLI 已串联工作流/数据集/真实 HTTP、效果输入输出/有界重试/检查点续跑/失败子 Run，以及性能 count/duration 和两种测量范围。效果采集 ZIP 1.3、独立校验、性能百分位及 Run 采集字节配额已实现，见[采集与报告交付](development/capture-report-delivery.md)。跨 Run 合并导出、页面配置编辑、SSE/AI 指标、任务/结果包和 Worker 仍未交付；可运行示例见[本地执行](../examples/local-execution/README.md)，边界见[统一执行层交付](development/unified-execution-delivery.md)。
+本地 CLI 已串联工作流/数据集/真实 HTTP、效果输入输出/有界重试/检查点续跑/失败子 Run，以及性能 count/duration 和两种测量范围。效果采集 ZIP 1.3、独立校验、性能百分位及 Run 采集字节配额已实现，见[采集与报告交付](development/capture-report-delivery.md)。当前还有页面配置编辑、SSE/AI 指标、结果包/导入等缺口；Windows `export-task` 可生成并回验 1.2 任务包，但 Linux Worker 与跨端执行验收列入二期。可运行示例见[本地执行](../examples/local-execution/README.md)，边界见[统一执行层交付](development/unified-execution-delivery.md)。
 
 ## 9. 仍待核实
 

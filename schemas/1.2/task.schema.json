@@ -82,6 +82,9 @@
                 "null"
               ],
               "format": "uri"
+            },
+            "ca_asset_id": {
+              "$ref": "#/$defs/sha256"
             }
           }
         },
@@ -93,7 +96,8 @@
             "connect_timeout_seconds",
             "request_timeout_seconds",
             "dataset_mode",
-            "stop_condition"
+            "stop_condition",
+            "transaction_timeout_seconds"
           ],
           "properties": {
             "concurrency": {
@@ -178,6 +182,11 @@
               "type": "boolean"
             },
             "prepared_ttl_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 86400
+            },
+            "transaction_timeout_seconds": {
               "type": "number",
               "exclusiveMinimum": 0,
               "maximum": 86400
@@ -319,7 +328,9 @@
                 "parent_run_id",
                 "root_run_id",
                 "parent_snapshot_sha256",
-                "selected_case_ids"
+                "selection_mode",
+                "selected_case_ids",
+                "source_attempts"
               ],
               "properties": {
                 "parent_run_id": {
@@ -329,6 +340,13 @@
                 "root_run_id": {
                   "type": "string",
                   "minLength": 1
+                },
+                "parent_snapshot_sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "selection_mode": {
+                  "type": "string",
+                  "enum": ["explicit", "failed_or_unfinished"]
                 },
                 "selected_case_ids": {
                   "type": "array",
@@ -341,8 +359,15 @@
                   },
                   "description": "Exact case IDs in the task dataset. Application validation requires set equality so a child rerun cannot execute unselected parent cases."
                 },
-                "parent_snapshot_sha256": {
-                  "$ref": "#/$defs/sha256"
+                "source_attempts": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "additionalProperties": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {"type": "integer", "minimum": 1}
+                  },
+                  "description": "The application validator requires keys to equal selected_case_ids exactly."
                 }
               }
             }

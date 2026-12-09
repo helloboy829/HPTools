@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import json
 import os
-from dataclasses import replace
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 
 from aiperf.application.effect import EffectCoordinator
 from aiperf.application.performance import PerformanceConfig, PerformanceCoordinator
@@ -22,9 +24,34 @@ from aiperf.datasets import (
 from aiperf.persistence.capture import _disk_call
 from aiperf.persistence.run_store import RunStore
 from aiperf.protocols import CVMetricProfile
-from aiperf.tokenization.catalog import TokenizerProfileCatalog
+from aiperf.tokenization.catalog import TokenizerProfileCatalog, TokenizerProfileRecord
 from aiperf.transport import AiohttpTransport, TargetPolicy, TransportLimits
 from aiperf.workflows.models import identifier, positive_number
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedExportJob:
+    """Validated, immutable local inputs for task-package export."""
+
+    config: Mapping[str, object]
+    cases: tuple[DatasetCase, ...]
+    workflow: object
+    settings: object
+    stream_profiles: Mapping[str, object]
+    cv_profiles: Mapping[str, object]
+    assets: Mapping[str, AssetRecord]
+    tokenizer_profiles: tuple[TokenizerProfileRecord, ...]
+    ca_file: Path | None
+
+
+def _freeze(value):
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(_freeze(item) for item in value)
+    return value
 
 
 def read_json(path: Path, max_bytes: int = 4 * 1024 * 1024):
@@ -264,9 +291,18 @@ def validate_job(config: dict):
     return workflow, policy, limits, settings, stream_profiles, cv_profiles
 
 
-def load_job(path: Path, workspace: Path, *, document: dict | None = None):
+def load_job(
+    path: Path,
+    workspace: Path,
+    *,
+    document: dict | None = None,
+    resolve_credentials: bool = True,
+    create_transport: bool = True,
+):
     if not path.is_absolute() or not workspace.is_absolute():
         raise ValueError("config and workspace paths must be absolute")
+    if create_transport is not True and resolve_credentials:
+        raise ValueError("no-transport preparation cannot resolve credentials")
     path = path.resolve(strict=True)
     root = path.parent
     config = read_json(path) if document is None else document
@@ -380,29 +416,32 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
             "credential_env must map credential names to environment names"
         )
     secrets = {}
-    for name, variable in credentials.items():
-        value = os.environ.get(variable)
-        if not value:
-            raise ValueError(
-                "required local credential environment variable is unavailable"
-            )
-        secrets[name] = value
-    ssl_context = None
-    if "ca_file" in target:
-        import ssl
+    if resolve_credentials:
+        for name, variable in credentials.items():
+            value = os.environ.get(variable)
+            if not value:
+                raise ValueError(
+                    "required local credential environment variable is unavailable"
+                )
+            secrets[name] = value
+    transport = None
+    if create_transport:
+        ssl_context = None
+        if "ca_file" in target:
+            import ssl
 
-        ssl_context = ssl.create_default_context(
-            cafile=str(relative_file(root, target["ca_file"]))
+            ssl_context = ssl.create_default_context(
+                cafile=str(relative_file(root, target["ca_file"]))
+            )
+        transport = AiohttpTransport(
+            target_policy=policy,
+            limits=limits,
+            base_url=target.get("base_url"),
+            secrets=secrets,
+            asset_store=store,
+            assets=assets,
+            ssl_context=ssl_context,
         )
-    transport = AiohttpTransport(
-        target_policy=policy,
-        limits=limits,
-        base_url=target.get("base_url"),
-        secrets=secrets,
-        asset_store=store,
-        assets=assets,
-        ssl_context=ssl_context,
-    )
     return (
         config,
         tuple(cases),
@@ -412,6 +451,59 @@ def load_job(path: Path, workspace: Path, *, document: dict | None = None):
         stream_profiles,
         cv_profiles,
         tokenizer_registry,
+        dict(assets),
+    )
+
+
+def prepare_export_job(path: Path, workspace: Path) -> PreparedExportJob:
+    """Validate local task inputs without resolving credentials or creating Transport."""
+    (
+        config,
+        cases,
+        workflow,
+        transport,
+        settings,
+        stream_profiles,
+        cv_profiles,
+        tokenizer_registry,
+        assets,
+    ) = load_job(
+        path,
+        workspace,
+        resolve_credentials=False,
+        create_transport=False,
+    )
+    if transport is not None:
+        raise RuntimeError("export preparation must not create an HTTP transport")
+    tokenizer_records = ()
+    if tokenizer_registry is not None:
+        matched_profile_ids = {
+            item["profile_id"] for item in tokenizer_registry.snapshot()
+        }
+        catalog = TokenizerProfileCatalog(
+            workspace / "tokenizers", AssetStore(workspace / "assets")
+        )
+        tokenizer_records = tuple(
+            record
+            for record in catalog.list()
+            if record.model.profile_id in matched_profile_ids
+        )
+    ca_file = (
+        relative_file(path.resolve(strict=True).parent, config["target"]["ca_file"])
+        if config["target"].get("ca_file")
+        else None
+    )
+    frozen_settings = _freeze(settings)
+    return PreparedExportJob(
+        config=_freeze(config),
+        cases=tuple(cases),
+        workflow=workflow,
+        settings=frozen_settings,
+        stream_profiles=MappingProxyType(dict(stream_profiles)),
+        cv_profiles=MappingProxyType(dict(cv_profiles)),
+        assets=MappingProxyType(dict(assets)),
+        tokenizer_profiles=tokenizer_records,
+        ca_file=ca_file,
     )
 
 
@@ -433,6 +525,7 @@ async def execute_job(
         stream_profiles,
         cv_profiles,
         tokenizer_registry,
+        _assets,
     ) = await _disk_call(load_job, path, workspace, document=document)
     if config["test_kind"] == "performance" and resume:
         raise ValueError("performance cannot resume; create a new run")
