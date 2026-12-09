@@ -3,6 +3,8 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tests.unit.tokenizer_fixtures import wordlevel_tokenizer_json
+
 WEB_API_INSTALLED = all(find_spec(name) for name in ("fastapi", "uvicorn", "httpx"))
 
 
@@ -27,18 +29,7 @@ class TokenizerProfileWebApiTests(unittest.TestCase):
 
     def upload_tokenizer_asset(self, content=None, filename="tokenizer.json"):
         if content is None:
-            try:
-                from tokenizers import Tokenizer
-                from tokenizers.models import WordLevel
-                from tokenizers.pre_tokenizers import Whitespace
-            except ImportError:
-                content = b'{"version":"1.0","model":{"type":"BPE"}}'
-            else:
-                tokenizer = Tokenizer(
-                    WordLevel({"[UNK]": 0, "hello": 1, "world": 2}, unk_token="[UNK]")
-                )
-                tokenizer.pre_tokenizer = Whitespace()
-                content = tokenizer.to_str().encode("utf-8")
+            content = wordlevel_tokenizer_json("hello")
         self.last_uploaded_content = content
         return self.client.post(
             "/api/v1/assets",

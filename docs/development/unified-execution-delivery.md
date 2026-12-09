@@ -60,7 +60,7 @@ $env:PYTHONPATH = 'src'
 
 ## 后续开发顺序与未交付内容
 
-Windows 工作台、数据集可选历史版本、多 cURL 工作流、效果重试/选中用例子 Run、SSE/AI 指标及离线 Tokenizer Profile 管理已按各自交付记录实现。仍待完成：标准任务/结果 ZIP 服务与 Linux Worker、Linux/干净环境离线发行验收、Microsoft Edge 可视全流程验收，以及真实内网接口的异步轮询/输出文件下载/动态认证适配。真实模型 Tokenizer 资源、许可和计数准确度需由用户提供或批准具体离线资产后再验收；CV 专用视觉预处理与视觉 Token 尚未实现。Run 总磁盘配额、跨 Run 历史合并等扩展也仍待单独排期。
+Windows 工作台、数据集可选历史版本、多 cURL 工作流、效果重试/选中用例子 Run、SSE/AI 指标及离线 Tokenizer Profile 管理已按各自交付记录实现。仍待完成：结果 ZIP/导入服务与 Linux Worker（按用户决定列入二期）、严格断网的独立干净 Windows 发行验收、浏览器 GUI 全流程验收，以及需要真实接口契约的异步轮询/输出文件下载/动态认证适配。真实模型 Tokenizer 资源、许可和计数准确度需由用户提供或批准具体离线资产后再验收；CV 专用视觉预处理与视觉 Token 尚未实现。Run 总磁盘配额、跨 Run 历史合并等扩展也仍待单独排期。
 
 ## 工作区 Tokenizer Profile 与性能 Run 接线（2026-12-09）
 
@@ -89,7 +89,7 @@ Added JSON Schema Draft 2020-12 documents for the task manifest and payload, com
 
 This milestone now includes **Windows CLI task export plus preflight validation**. `aiperf export-task --config <absolute-json> --workspace <absolute-dir> --output <absolute-zip> --limits <absolute-json> --minimum-worker-version <version>` prepares local inputs without reading credential values or creating an executable Transport, includes referenced content-addressed attachments/Tokenizer/CA assets, records child selection lineage, validates the temporary 1.2 ZIP and atomically publishes without overwriting an existing destination. Tests use generated local data and do not send network requests.
 
-This does **not** deliver Web download integration, Worker-side secret injection or execution, a Linux Docker image, result package/import/idempotency, or Windows/Linux round-trip. Linux Worker is scheduled for phase two. Hashes do not authenticate a sender. Microsoft Edge visual acceptance remains blocked on local-origin browser approval; no browser was used for this CLI batch.
+At the original CLI-export milestone, Web download integration had not yet been delivered; it was completed in the subsequent Windows page task-package download batch below. This does not deliver Worker-side secret injection or execution, a Linux Docker image, result package/import/idempotency, or Windows/Linux round-trip. Linux Worker is scheduled for phase two. Hashes do not authenticate a sender. Microsoft Edge visual acceptance remained pending after the CLI batch and is still open as recorded below.
 
 
 ## Windows 页面任务包下载（2026-12-09）
@@ -99,3 +99,12 @@ This does **not** deliver Web download integration, Worker-side secret injection
 页面导出复用效果 ZIP 的单并发下载槽与临时目录生命周期，设置固定包大小限制；完成或异常都会清理临时文件并释放槽，客户端取消时等待后台打包结束后再清理。Worker 最低版本元数据当前写入 `0.1.0`，仅为协议字段占位，不代表 Linux Worker 已交付或兼容性已验收。
 
 Windows 本批验证：全套单元测试 419 项通过、2 项跳过（`runtime/web-dev`，Python 3.11）；本机测试页面 API 测试覆盖 ZIP 回验、过期摘要、严格授权、同源拒绝与不触发网络/Run。`npm ci --ignore-scripts` 按锁文件安装后 `npm run build` 通过，未报告依赖漏洞；改动 Python 文件 Ruff 检查/格式检查和 `git diff --check` 通过。未做真实浏览器点击验收。Linux Worker、结果包/导入、跨端执行与二期事项继续延期。
+
+
+## 一期收尾验收复核（2026-12-09）
+
+任务包 Tokenizer 样例回归已定位为测试夹具错误，不是生产导出器回归：可选 `tokenizers` 引擎在 `model.type=BPE` 缺少 vocab/merges 时拒绝解析。测试现改用结构完整的 WordLevel tokenizer JSON；无可选引擎时 fixture 也输出同一有效 JSON，BPE 缺项样例仅用于负向校验。修复后：带 `tokenizers` 的完整单测 419 项通过、0 跳过；不带可选 runtime 的完整单测 419 项通过、26 项跳过。
+
+一期离线发行检查已在当前 Windows 主机完成受控验证：前端生产构建成功；在临时干净源码副本构建 wheel，确认仅含当前 index 引用的 JS/CSS 两个静态资源；使用 `--no-index` 从本机 Windows wheelhouse 将该 wheel 安装到新 venv，再从仓库外启动已安装 CLI，首页、JS、CSS 与 health API 均返回 200/ok。wheel SHA-256：`d5cf892e37798ac569ec262f2eda7a6f879a1d3484a4dc5842ef39075807b8f8`。此验证证明该 wheelhouse/venv 路径可用，不等同于独立干净机器、严格物理断网、哈希化供应链/SBOM/许可证审核或升级回滚验收。
+
+本轮拟进行的 Edge 本机 GUI 页面验收被浏览器 origin 安全授权门拒绝；用户虽已授权使用浏览器，工具仍返回拒绝访问。遵守门禁，未尝试换 Chrome、CDP 或其他自动化绕过。页面功能的证据限于构建、API 集成和本地 CLI 安装烟测，真实 GUI 旅程仍开放。

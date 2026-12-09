@@ -13,6 +13,7 @@ from aiperf.persistence.run_store import RunStore
 from aiperf.requests import BodyKind, NameValue, RequestBody, RequestSpec, RequestStep
 from aiperf.workflows import StepBinding, WorkflowSpec
 from tests.unit import test_effect_execution as fixtures
+from tests.unit.tokenizer_fixtures import wordlevel_tokenizer_json
 
 
 class LocalCliTests(unittest.IsolatedAsyncioTestCase):
@@ -94,41 +95,13 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
         config_path.write_text(json.dumps(document), encoding="utf-8")
         workspace = self.root / "workspace"
         assets = AssetStore(workspace / "assets")
-        try:
-            from tokenizers import Tokenizer
-            from tokenizers.models import WordLevel
-            from tokenizers.pre_tokenizers import Whitespace
-        except ImportError:
-            valid_content = b'{"version":"1.0","model":{"type":"BPE"}}'
-        else:
-            tokenizer = Tokenizer(
-                WordLevel({"[UNK]": 0, "hello": 1}, unk_token="[UNK]")
-            )
-            tokenizer.pre_tokenizer = Whitespace()
-            tokenizer_path = self.root / "valid-tokenizer.json"
-            tokenizer.save(str(tokenizer_path))
-            valid_content = tokenizer_path.read_bytes()
+        valid_content = wordlevel_tokenizer_json("hello")
         valid_asset = assets.store(
             io.BytesIO(valid_content),
             filename="tokenizer.json",
             max_bytes=64 * 1024 * 1024,
         )
-        try:
-            from tokenizers import Tokenizer
-            from tokenizers.models import WordLevel
-            from tokenizers.pre_tokenizers import Whitespace
-        except ImportError:
-            unused_content = (
-                b'{"version":"1.0","model":{"type":"BPE"},"fixture":"unused"}'
-            )
-        else:
-            unused_tokenizer = Tokenizer(
-                WordLevel({"[UNK]": 0, "unused": 1}, unk_token="[UNK]")
-            )
-            unused_tokenizer.pre_tokenizer = Whitespace()
-            unused_path = self.root / "unused-tokenizer.json"
-            unused_tokenizer.save(str(unused_path))
-            unused_content = unused_path.read_bytes()
+        unused_content = wordlevel_tokenizer_json("unused")
         invalid_asset = assets.store(
             io.BytesIO(unused_content),
             filename="unused-tokenizer.json",
@@ -185,20 +158,7 @@ class LocalCliTests(unittest.IsolatedAsyncioTestCase):
         config_path.write_text(json.dumps(document), encoding="utf-8")
         workspace = self.root / "workspace"
         assets = AssetStore(workspace / "assets")
-        try:
-            from tokenizers import Tokenizer
-            from tokenizers.models import WordLevel
-            from tokenizers.pre_tokenizers import Whitespace
-        except ImportError:
-            tokenizer_content = b'{"version":"1.0","model":{"type":"BPE"}}'
-        else:
-            tokenizer = Tokenizer(
-                WordLevel({"[UNK]": 0, "hello": 1}, unk_token="[UNK]")
-            )
-            tokenizer.pre_tokenizer = Whitespace()
-            tokenizer_path = self.root / "tokenizer.json"
-            tokenizer.save(str(tokenizer_path))
-            tokenizer_content = tokenizer_path.read_bytes()
+        tokenizer_content = wordlevel_tokenizer_json("hello")
         asset = assets.store(
             io.BytesIO(tokenizer_content),
             filename="tokenizer.json",

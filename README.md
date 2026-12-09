@@ -22,6 +22,7 @@ AI-PERF 是面向离线内网 AI API / AI 组件的效果采集与性能测试�
 - [部署与离线交付](docs/07_DEPLOYMENT_OFFLINE.md)
 - [安全与可靠性](docs/08_SECURITY_AND_RELIABILITY.md)
 - [路线图与验收](docs/09_ROADMAP_AND_ACCEPTANCE.md)
+- [一期收尾验收复核](docs/development/unified-execution-delivery.md#一期收尾验收复核2026-12-09)
 - [源工作簿适配说明](docs/10_SOURCE_WORKBOOK_NOTES.md)
 - [真实项目模式分析](docs/11_REAL_PROJECT_PATTERN_ANALYSIS.md)
 - [效果采集、数据复用与性能工作流](docs/12_EFFECT_AND_PERFORMANCE_WORKFLOW.md)

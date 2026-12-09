@@ -18,6 +18,7 @@ from aiperf.packages.task_export import _json_lines, export_task_package
 from aiperf.packages.task_validation import validate_task_package
 from aiperf.persistence.run_store import RunStore
 from aiperf.tokenization.catalog import TokenizerProfileCatalog
+from tests.unit.tokenizer_fixtures import wordlevel_tokenizer_json
 
 
 class TaskPackageExportTests(unittest.TestCase):
@@ -420,10 +421,12 @@ class TaskPackageExportTests(unittest.TestCase):
 
     def test_export_includes_only_matched_tokenizer_resource(self):
         asset_store = AssetStore(self.workspace / "assets")
+        tokenizer_json = wordlevel_tokenizer_json("hello")
+        model = json.loads(tokenizer_json)["model"]
+        self.assertEqual(model["type"], "WordLevel")
+        self.assertIn("vocab", model)
         tokenizer_asset = asset_store.store(
-            BytesIO(b'{"version":"1.0","model":{"type":"BPE"}}'),
-            filename="tokenizer.json",
-            max_bytes=1024,
+            BytesIO(tokenizer_json), filename="tokenizer.json", max_bytes=1024
         )
         catalog = TokenizerProfileCatalog(self.workspace / "tokenizers", asset_store)
         catalog.upsert(
@@ -455,7 +458,7 @@ class TaskPackageExportTests(unittest.TestCase):
             task = json.loads(archive.read("task.json"))["task"]
             self.assertEqual(
                 archive.read(f"assets/{tokenizer_asset.sha256}"),
-                b'{"version":"1.0","model":{"type":"BPE"}}',
+                tokenizer_json,
             )
         self.assertEqual(task["tokenizer_profiles"][0]["profile_id"], "qwen-fixture")
         self.assertIn(

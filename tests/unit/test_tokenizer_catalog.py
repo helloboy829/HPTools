@@ -7,8 +7,10 @@ from unittest.mock import patch
 from aiperf.assets import AssetStore
 from aiperf.tokenization.catalog import TokenizerCatalogError, TokenizerProfileCatalog
 from aiperf.tokenization.profiles import TokenizerRegistry
-
-VALID_TOKENIZER_JSON = b'{"version":"1.0","model":{"type":"BPE"}}'
+from tests.unit.tokenizer_fixtures import (
+    INVALID_BPE_TOKENIZER_JSON,
+    wordlevel_tokenizer_json,
+)
 
 
 class TokenizerProfileCatalogTests(unittest.TestCase):
@@ -16,21 +18,7 @@ class TokenizerProfileCatalogTests(unittest.TestCase):
         self.temporary = TemporaryDirectory(prefix="tokenizer-catalog-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.valid_tokenizer_json = VALID_TOKENIZER_JSON
-        try:
-            from tokenizers import Tokenizer
-            from tokenizers.models import WordLevel
-            from tokenizers.pre_tokenizers import Whitespace
-        except ImportError:
-            pass
-        else:
-            tokenizer = Tokenizer(
-                WordLevel({"[UNK]": 0, "hello": 1, "world": 2}, unk_token="[UNK]")
-            )
-            tokenizer.pre_tokenizer = Whitespace()
-            path = self.root / "fixture-tokenizer.json"
-            tokenizer.save(str(path))
-            self.valid_tokenizer_json = path.read_bytes()
+        self.valid_tokenizer_json = wordlevel_tokenizer_json("hello")
         self.assets = AssetStore(self.root / "assets")
         self.catalog = TokenizerProfileCatalog(self.root / "tokenizers", self.assets)
 
@@ -99,7 +87,7 @@ class TokenizerProfileCatalogTests(unittest.TestCase):
     def test_tokenizer_native_format_is_checked_when_optional_runtime_exists(self):
         if not TokenizerRegistry.runtime_available():
             self.skipTest("optional tokenizers runtime is not installed")
-        invalid_asset = self.upload_asset(b'{"version":"1.0","model":{"type":"BPE"}}')
+        invalid_asset = self.upload_asset(INVALID_BPE_TOKENIZER_JSON)
         with self.assertRaises(TokenizerCatalogError) as raised:
             self.register(asset=invalid_asset)
         self.assertEqual(raised.exception.code, "INVALID_TOKENIZER_ASSET")

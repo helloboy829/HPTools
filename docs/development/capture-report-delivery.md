@@ -6,7 +6,7 @@
 
 本地 Python CLI 已串联数据集、受管理附件、真实 HTTP、多步骤绑定/提取、效果采集/有界重试/恢复/失败子 Run，以及性能 count/duration 循环与 end_to_end/call_only 测量范围。本批补齐单 Run 效果数据的可携带导出、独立校验、历史统计和采集字节配额。
 
-Windows Web/FastAPI/Vue、持久化 DatasetVersion 管理、可执行任务/结果包、Linux Worker、SSE/AI 指标和完整离线发行包仍未交付。M4/M5/M7 是部分实现，不把本批完成等同于首期产品验收。历史实现范围见 [统一执行层交付](unified-execution-delivery.md)。
+Windows Web/FastAPI/Vue、Dataset revision 管理、任务包 1.2 CLI/页面导出、SSE/AI 指标已交付；结果包/导入和 Linux Worker 按用户决定列入二期。完整离线发行/断网实机、GUI 全旅程及真实内网协议验收仍有缺口。M4/M5/M7 仍需按验收矩阵逐项核对，不能把单元测试通过等同于产品级验收。历史实现范围见 [统一执行层交付](unified-execution-delivery.md)。
 
 ## 模块与数据关系
 
