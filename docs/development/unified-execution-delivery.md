@@ -79,3 +79,12 @@ Windows “模型资源”页可登记本地 `tokenizer.json`、规范化模型�
 已尝试的 CV step 持久化显式工作量、HTTP response body 收取字节（aiohttp 自动解压后的 body 流口径）、响应完整性和 step 耗时；失败前未发送/跳过/未记录的 CV step 不加入图片/帧工作量总量，会单列 coverage、未尝试、跳过及未记录数。请求图片/s、帧/s 是本工具尝试发送的显式输入工作量率，不声称服务端处理成功吞吐；步骤平均耗时与工作量匹配的摊销耗时分列。视觉 Token 明确不可测，文本 SSE Token 指标独立保存。
 
 本批本地合成测试覆盖全数据集 preflight 无部分流量、HTTP hard-limit 部分响应、count 循环、SSE/CV 不混数、call_only 边界、取消后历史重建和 history API 投影。Windows 完整测试 **362 项通过、2 项可选依赖跳过**；隔离 Python 3.11 环境 **362 项通过**；Vue build、全仓 E4/E7/E9/F 和改动文件 Ruff 检查通过。未做 Edge 可视手工验收、真实 CV/VLM endpoint 验收、图像自动解析或预处理器/视觉 Token 验收。
+
+
+## Executable task package 1.2 preflight (2026-12-09)
+
+Added JSON Schema Draft 2020-12 documents for the task manifest and payload, composing the mode/retry/recovery policy from `schemas/1.2/run-policy.schema.json`. The payload carries workflow/dataset references, hashed attachment and tokenizer assets, credential names without values, streaming/CV profiles, transport limits, and optional child-Run lineage. A child task must freeze its parent snapshot digest and selected case IDs. Bounded effect retry records full-workflow replay permission; performance cannot retry or evaluate content. `call_only` requires explicit reusable-ID permission, start step and TTL.
+
+`aiperf validate-task --package <absolute-zip> --limits <absolute-json>` now validates task ZIP files without extraction or network access. It enforces configured archive/file/expanded/compression limits, member type/path uniqueness, manifest/member/checksum agreement, snapshot digest, JSONL row structure and uniqueness, asset references, workflow and target authorization, credential redaction, execution mode and profile semantics. Result output is limited to safe identifiers, hashes, counts and capability names. The CLI requires caller-supplied `PackageLimits`; no product limit defaults are invented.
+
+This is **preflight validation only**. The Windows task exporter, Worker-side secret injection and execution, Linux Docker image, result package/import/idempotency, and Windows/Linux round-trip remain unimplemented and unverified. Hashes do not authenticate a sender. Microsoft Edge visual acceptance remains blocked on local-origin browser approval.

@@ -223,7 +223,19 @@ Windows 导入流程：验证 ZIP → 验证 manifest/哈希/关联 → 暂存�
 
 用户已确定效果支持重试/断点/失败续跑、性能单次执行，以及默认完整链路/用户可调范围，详见 [14 规格](14_MODE_POLICIES_AND_RECOVERY.md)。旧 1.1 的 retry_policy=none、attempt_index=1 只适用原草案，不能用于声称新效果恢复已兼容。
 
-新增 [1.2 模式策略草案](../schemas/1.2/run-policy.schema.json) 独立校验 effect/performance 的 retry/recovery/capture/evaluation 组合，性能拒绝任何非单次尝试、自动续压或内容评估。它不是完整 1.2 包协议；任务/结果/步骤/检查点及能力矩阵仍须成套版本化实现。
+新增 [1.2 模式策略 Schema](../schemas/1.2/run-policy.schema.json) 描述 effect/performance 的 retry/recovery/capture/evaluation 组合；它随后被 [1.2 task Schema](../schemas/1.2/task.schema.json) 复用。性能拒绝任何非单次尝试、自动续压或内容评估。模式策略 Schema 本身不是完整 1.2 包协议。
+
+### 9.2 1.2 可执行任务包预检（部分实现）
+
+1.2 已新增任务 manifest/task JSON Schema 和布局说明，复用 1.2 `run-policy`。`aiperf validate-task` 以只读方式验证 task ZIP 的成员路径/类型、压缩与容量限制、manifest 文件表、SHA-256 清单、任务快照摘要、JSONL Dataset、显式目标授权、工作流模型、业务凭据引用、附件/Tokenizer 资源引用和 effect/performance 策略组合。验证不解压文件、不发网络请求，结果仅返回安全元数据。
+
+此能力目前只验证人工构造的 1.2 task 包。Windows 尚不能导出该包；Linux Worker、Worker 能力协商、执行恢复、结果 ZIP、结果导入及幂等尚未实现。1.0/1.1 原义保持不变；不得将效果采集 ZIP 1.3 当作可执行包，也不得把预检通过宣称为 Worker 可运行。
+
+命令示例（limits 文件需提供全部正整数/压缩比上限字段）：
+
+```powershell
+python -m aiperf validate-task --package "D:\transfer\task.aiperf-task.zip" --limits "D:\AI-PERF\task-package-limits.json"
+```
 
 后续记录至少包含 logical case、attempt_id/index、step、parent/root_run_id、检查点版本/快照哈希、重试预算/原因/等待、恢复来源与有效输出选择；保存所有失败尝试，不只导出最终成功。结果导入/合并按稳定身份幂等，不依靠 case_id 覆盖历史。凭据值不能进入检查点。
 

@@ -14,7 +14,7 @@ from aiperf.errors import AIperfError
 
 class PackageError(AIperfError):
     def __init__(self, code: str, reason: str) -> None:
-        super().__init__(code, "Capture package operation failed", {"reason": reason})
+        super().__init__(code, "Package operation failed", {"reason": reason})
 
 
 @dataclass(frozen=True, slots=True)

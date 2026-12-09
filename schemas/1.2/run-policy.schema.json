@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aiperf.invalid/schemas/1.2/run-policy.schema.json",
-  "title": "AI-PERF mode, retry and recovery policy 1.2 draft",
-  "$comment": "Standalone policy draft only, not a complete task/result/checkpoint protocol. No runtime support. Defaults must be resolved before snapshot creation. Cross-field limits, replay safety and checkpoint integrity need application validation.",
+  "title": "AI-PERF mode, retry and recovery policy 1.2",
+  "$comment": "Reusable run policy for package schema 1.2. Cross-field limits, replay safety and checkpoint integrity are additionally enforced by the application validator.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,53 +15,105 @@
     "evaluation_mode"
   ],
   "properties": {
-    "schema_version": {"const": "1.2"},
-    "test_kind": {"enum": ["effect", "performance"]},
+    "schema_version": {
+      "const": "1.2"
+    },
+    "test_kind": {
+      "enum": [
+        "effect",
+        "performance"
+      ]
+    },
     "measurement_scope": {
-      "enum": ["end_to_end", "call_only"],
+      "enum": [
+        "end_to_end",
+        "call_only"
+      ],
       "default": "end_to_end",
       "description": "User-selected performance scope. Effect collection retains its full configured workflow."
     },
     "retry": {
       "oneOf": [
-        {"$ref": "#/$defs/noRetry"},
-        {"$ref": "#/$defs/boundedRetry"}
+        {
+          "$ref": "#/$defs/noRetry"
+        },
+        {
+          "$ref": "#/$defs/boundedRetry"
+        }
       ]
     },
-    "recovery": {"$ref": "#/$defs/recovery"},
-    "capture_mode": {"enum": ["business_io", "metrics_only"]},
-    "evaluation_mode": {"enum": ["external", "none"]}
+    "recovery": {
+      "$ref": "#/$defs/recovery"
+    },
+    "capture_mode": {
+      "enum": [
+        "business_io",
+        "metrics_only"
+      ]
+    },
+    "evaluation_mode": {
+      "enum": [
+        "external",
+        "none"
+      ]
+    }
   },
   "allOf": [
     {
       "if": {
-        "properties": {"test_kind": {"const": "performance"}},
-        "required": ["test_kind"]
+        "properties": {
+          "test_kind": {
+            "const": "performance"
+          }
+        },
+        "required": [
+          "test_kind"
+        ]
       },
       "then": {
         "properties": {
-          "retry": {"$ref": "#/$defs/noRetry"},
+          "retry": {
+            "$ref": "#/$defs/noRetry"
+          },
           "recovery": {
             "properties": {
-              "resume_enabled": {"const": false},
-              "failed_rerun_enabled": {"const": false}
+              "resume_enabled": {
+                "const": false
+              },
+              "failed_rerun_enabled": {
+                "const": false
+              }
             }
           },
-          "capture_mode": {"const": "metrics_only"},
-          "evaluation_mode": {"const": "none"}
+          "capture_mode": {
+            "const": "metrics_only"
+          },
+          "evaluation_mode": {
+            "const": "none"
+          }
         }
       },
       "else": {
         "properties": {
-          "measurement_scope": {"const": "end_to_end"},
+          "measurement_scope": {
+            "const": "end_to_end"
+          },
           "recovery": {
             "properties": {
-              "resume_enabled": {"const": true},
-              "failed_rerun_enabled": {"const": true}
+              "resume_enabled": {
+                "const": true
+              },
+              "failed_rerun_enabled": {
+                "const": true
+              }
             }
           },
-          "capture_mode": {"const": "business_io"},
-          "evaluation_mode": {"const": "external"}
+          "capture_mode": {
+            "const": "business_io"
+          },
+          "evaluation_mode": {
+            "const": "external"
+          }
         }
       }
     }
@@ -70,10 +122,17 @@
     "noRetry": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "max_attempts"],
+      "required": [
+        "kind",
+        "max_attempts"
+      ],
       "properties": {
-        "kind": {"const": "none"},
-        "max_attempts": {"const": 1}
+        "kind": {
+          "const": "none"
+        },
+        "max_attempts": {
+          "const": 1
+        }
       }
     },
     "boundedRetry": {
@@ -85,23 +144,43 @@
         "delay_seconds",
         "max_delay_seconds",
         "backoff",
-        "retryable_conditions"
+        "retryable_conditions",
+        "replay_from_start"
       ],
       "properties": {
-        "kind": {"const": "bounded"},
+        "kind": {
+          "const": "bounded"
+        },
         "max_attempts": {
           "type": "integer",
           "minimum": 2,
           "description": "Includes the initial attempt. Deployment limits are additionally enforced by the server."
         },
-        "delay_seconds": {"type": "number", "exclusiveMinimum": 0},
-        "max_delay_seconds": {"type": "number", "exclusiveMinimum": 0},
-        "backoff": {"enum": ["fixed", "exponential"]},
+        "delay_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_delay_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "backoff": {
+          "enum": [
+            "fixed",
+            "exponential"
+          ]
+        },
         "retryable_conditions": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": {"type": "string", "minLength": 1}
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "replay_from_start": {
+          "const": true
         }
       }
     },
@@ -117,12 +196,24 @@
         "reset_attempt_budget_on_resume"
       ],
       "properties": {
-        "resume_enabled": {"type": "boolean"},
-        "failed_rerun_enabled": {"type": "boolean"},
-        "verify_snapshot": {"const": true},
-        "single_owner_required": {"const": true},
-        "preserve_attempt_history": {"const": true},
-        "reset_attempt_budget_on_resume": {"const": false}
+        "resume_enabled": {
+          "type": "boolean"
+        },
+        "failed_rerun_enabled": {
+          "type": "boolean"
+        },
+        "verify_snapshot": {
+          "const": true
+        },
+        "single_owner_required": {
+          "const": true
+        },
+        "preserve_attempt_history": {
+          "const": true
+        },
+        "reset_attempt_budget_on_resume": {
+          "const": false
+        }
       }
     }
   }

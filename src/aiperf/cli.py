@@ -27,6 +27,7 @@ def main(argv=None) -> int:
             "summary",
             "export-capture",
             "validate-capture",
+            "validate-task",
             "serve",
         ),
     )
@@ -42,9 +43,17 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-missing", action="store_true")
     args = parser.parse_args(argv)
     try:
-        if args.command == "validate-capture":
+        if args.command in {"validate-capture", "validate-task"}:
             from aiperf.packages.common import PackageLimits
-            from aiperf.packages.validation import validate_capture
+
+            if args.command == "validate-capture":
+                from aiperf.packages.validation import validate_capture
+
+                validator = validate_capture
+            else:
+                from aiperf.packages.task_validation import validate_task_package
+
+                validator = validate_task_package
 
             if (
                 args.package is None
@@ -54,9 +63,7 @@ def main(argv=None) -> int:
                 raise ValueError(
                     "validation requires package and absolute limits paths"
                 )
-            result = validate_capture(
-                args.package, PackageLimits(**read_json(args.limits))
-            )
+            result = validator(args.package, PackageLimits(**read_json(args.limits)))
             print(json.dumps(result, ensure_ascii=False))
             return 0
         if args.workspace is None or not args.workspace.is_absolute():

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.2/manifest.schema.json",
+  "title": "AI-PERF executable task package manifest 1.2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "kind", "schema_version", "package_id", "created_at_utc",
+    "producer", "compatibility", "task_id", "task_snapshot_sha256",
+    "test_kind", "files"
+  ],
+  "properties": {
+    "format": {"const": "aiperf-package"},
+    "kind": {"const": "task"},
+    "schema_version": {"const": "1.2"},
+    "package_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    "created_at_utc": {"type": "string", "format": "date-time"},
+    "producer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["app_version", "engine_version"],
+      "properties": {"app_version": {"type": "string", "minLength": 1}, "engine_version": {"type": "string", "minLength": 1}}
+    },
+    "compatibility": {
+      "type": "object", "additionalProperties": false,
+      "required": ["minimum_worker_version", "required_capabilities"],
+      "properties": {
+        "minimum_worker_version": {"type": "string", "minLength": 1},
+        "required_capabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$"}}
+      }
+    },
+    "task_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "task_snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "test_kind": {"enum": ["effect", "performance"]},
+    "files": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/file"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "file": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "size_bytes", "sha256", "media_type"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^(task\\.json|datasets/[A-Za-z0-9_-]{1,128}\\.jsonl|assets/[a-f0-9]{64})$"},
+        "size_bytes": {"type": "integer", "minimum": 0},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "media_type": {"type": "string", "minLength": 1, "maxLength": 128}
+      }
+    }
+  }
+}

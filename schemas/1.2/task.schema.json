@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aiperf.invalid/schemas/1.2/task.schema.json",
+  "title": "AI-PERF executable task 1.2",
+  "$comment": "Task package payload contract. Cross-field, credential, origin, dataset, asset and ZIP integrity checks are enforced by the application validator.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.2"
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "run_id",
+        "name",
+        "test_kind",
+        "target",
+        "execution",
+        "policy",
+        "credential_refs",
+        "workflow",
+        "dataset",
+        "assets",
+        "streaming_profiles",
+        "cv_profiles",
+        "limits",
+        "lineage",
+        "tokenizer_profiles"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "test_kind": {
+          "enum": [
+            "effect",
+            "performance"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "allowed_origins",
+            "authorization_acknowledged"
+          ],
+          "properties": {
+            "allowed_origins": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "authorization_acknowledged": {
+              "const": true
+            },
+            "base_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri"
+            }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "concurrency",
+            "connect_timeout_seconds",
+            "request_timeout_seconds",
+            "dataset_mode",
+            "stop_condition"
+          ],
+          "properties": {
+            "concurrency": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "connect_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "request_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "dataset_mode": {
+              "enum": [
+                "sequential",
+                "cycle"
+              ]
+            },
+            "stop_condition": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "dataset_once"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "request_count"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "request_count"
+                    },
+                    "request_count": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "duration_seconds"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "const": "duration"
+                    },
+                    "duration_seconds": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "in_flight_grace_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "call_only_start_step": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "remote_ids_reusable": {
+              "type": "boolean"
+            },
+            "prepared_ttl_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 86400
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "stop_condition": {
+                    "properties": {
+                      "kind": {
+                        "const": "duration"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "stop_condition"
+                ]
+              },
+              "then": {
+                "required": [
+                  "in_flight_grace_seconds"
+                ]
+              }
+            }
+          ]
+        },
+        "policy": {
+          "$ref": "run-policy.schema.json"
+        },
+        "credential_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+          }
+        },
+        "workflow": {
+          "type": "object",
+          "required": [
+            "request"
+          ],
+          "properties": {
+            "request": {
+              "type": "object",
+              "required": [
+                "steps"
+              ],
+              "properties": {
+                "steps": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          }
+        },
+        "dataset": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "case_count",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^datasets/[A-Za-z0-9_-]{1,128}\\.jsonl$"
+            },
+            "case_count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          }
+        },
+        "streaming_profiles": {
+          "type": "object"
+        },
+        "cv_profiles": {
+          "type": "object"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connect_timeout_seconds",
+            "total_timeout_seconds",
+            "max_response_cache_bytes",
+            "max_response_bytes",
+            "max_connections"
+          ],
+          "properties": {
+            "connect_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "total_timeout_seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_response_cache_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_response_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_connections": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        "lineage": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "parent_run_id",
+                "root_run_id",
+                "parent_snapshot_sha256",
+                "selected_case_ids"
+              ],
+              "properties": {
+                "parent_run_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "root_run_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "selected_case_ids": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "parent_snapshot_sha256": {
+                  "$ref": "#/$defs/sha256"
+                }
+              }
+            }
+          ]
+        },
+        "tokenizer_profiles": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "profile_id",
+              "aliases",
+              "asset_id",
+              "revision",
+              "tokenizer_format",
+              "chat_template_scope"
+            ],
+            "properties": {
+              "profile_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "aliases": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "asset_id": {
+                "$ref": "#/$defs/sha256"
+              },
+              "revision": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 256
+              },
+              "tokenizer_format": {
+                "const": "tokenizers_json"
+              },
+              "chat_template_scope": {
+                "const": "visible_text_only"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "policy": {
+                "properties": {
+                  "measurement_scope": {
+                    "const": "call_only"
+                  }
+                }
+              }
+            },
+            "required": [
+              "policy"
+            ]
+          },
+          "then": {
+            "properties": {
+              "execution": {
+                "required": [
+                  "call_only_start_step",
+                  "remote_ids_reusable",
+                  "prepared_ttl_seconds"
+                ],
+                "properties": {
+                  "remote_ids_reusable": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset_id",
+        "sha256",
+        "size_bytes",
+        "display_name",
+        "kind"
+      ],
+      "properties": {
+        "asset_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "attachment",
+            "tokenizer",
+            "ca_certificate"
+          ]
+        }
+      }
+    }
+  }
+}
