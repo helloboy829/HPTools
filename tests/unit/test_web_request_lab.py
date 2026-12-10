@@ -193,6 +193,22 @@ class RequestLabTests(IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.received, [])
 
+    async def test_parser_returns_safe_warnings_for_insecure_tls_option(self):
+        imported = self.parse(
+            "curl -k -X POST 'https\\://example.test/chat' "
+            "-H 'Authorization: Bearer synthetic-token' "
+            "-H 'Content-Type: application/json' --data-raw '{\"query\":\"hello\"}'"
+        )
+        self.assertEqual(imported["draft"]["url"], "https://example.test/chat")
+        self.assertIn("AUTHORIZATION", imported["credential_refs"])
+        self.assertTrue(
+            any(
+                "certificate verification enabled" in warning
+                for warning in imported["warnings"]
+            )
+        )
+        self.assertNotIn("synthetic-token", repr(imported))
+
     async def test_trial_no_redirect_or_parallel_requests_and_preview_limits(self):
         pending = asyncio.create_task(
             asyncio.to_thread(self.post, "requests/send-once", self.payload("/hold"))

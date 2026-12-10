@@ -286,6 +286,7 @@ def import_curl(payload: CurlInput) -> dict:
             ),
             "redirect_requested": result.redirect_requested,
             "file_binding_required": any(part.is_file for part in parsed.body.parts),
+            "warnings": list(result.warnings),
         }
     except (CurlImportError, TransportError, ValueError, RecursionError):
         raise LocalJobError(

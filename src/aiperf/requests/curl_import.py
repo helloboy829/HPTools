@@ -61,6 +61,7 @@ _OPTIONS_WITH_VALUE = {
     "-F": "form",
     "--form": "form",
 }
+_HTML_SPACE = re.compile(r"(?i)(?:&#x0*20;|&#0*32;|&nbsp;)")
 _SENSITIVE_NAME = re.compile(
     r"(?:authorization|cookie|token|secret|password|passwd|api[-_]?key|signature|private[-_]?key|hmac)",
     re.I,
@@ -133,15 +134,22 @@ def _contains_shell_control(command: str) -> bool:
     return False
 
 
-def _remove_line_continuations(command: str) -> str:
-    """Apply only POSIX backslash-newline removal, without evaluating text."""
+def _remove_line_continuations(
+    command: str, *, remove_inside_single_quotes: bool = False
+) -> str:
+    """Remove pasted line continuations without evaluating command text.
+
+    POSIX normally treats a backslash-newline inside single quotes literally.
+    Some browser/HTML copies apply that formatting inside a quoted JSON body;
+    callers may opt into normalizing it after detecting HTML-escaped indentation.
+    """
 
     normalized: list[str] = []
     quote: str | None = None
     index = 0
     while index < len(command):
         char = command[index]
-        if char == "\\" and quote != "'":
+        if char == "\\" and (quote != "'" or remove_inside_single_quotes):
             if command.startswith("\r\n", index + 1):
                 index += 3
                 continue
@@ -277,7 +285,15 @@ def parse_curl(command: str) -> CurlImportResult:
 
     if not isinstance(command, str) or not command.strip():
         raise _reject()
-    command = _remove_line_continuations(command)
+    had_html_space = bool(_HTML_SPACE.search(command))
+    if had_html_space:
+        # Rich-text copies sometimes encode indentation as &#x20;. Decode only
+        # whitespace entities; arbitrary HTML decoding could alter shell syntax.
+        command = _HTML_SPACE.sub(" ", command)
+    command, fixed_url_escapes = re.subn(r"(?i)\b(https?)\\://", r"\1://", command)
+    command = _remove_line_continuations(
+        command, remove_inside_single_quotes=had_html_space
+    )
     if _contains_shell_control(command):
         raise _reject()
     try:
@@ -293,11 +309,16 @@ def parse_curl(command: str) -> CurlImportResult:
     raw_data: list[tuple[str, str]] = []
     raw_forms: list[str] = []
     redirect_requested = False
+    insecure_tls_requested = False
     index = 1
     while index < len(tokens):
         token = tokens[index]
         if token in {"-L", "--location"}:
             redirect_requested = True
+            index += 1
+            continue
+        if token in {"-k", "--insecure"}:
+            insecure_tls_requested = True
             index += 1
             continue
         option, inline_value = _split_option(token)
@@ -376,6 +397,15 @@ def parse_curl(command: str) -> CurlImportResult:
 
     body = RequestBody(BodyKind.NONE)
     warnings: list[str] = []
+    if fixed_url_escapes:
+        warnings.append(
+            "Removed a copied backslash before the HTTP(S) URL scheme separator."
+        )
+    if insecure_tls_requested:
+        warnings.append(
+            "The cURL requested insecure TLS (-k/--insecure). Imported requests "
+            "keep certificate verification enabled; configure a trusted internal CA if needed."
+        )
     if redirect_requested:
         warnings.append(
             "cURL requested redirects; this import records the intent only. "

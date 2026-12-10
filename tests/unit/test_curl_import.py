@@ -71,6 +71,43 @@ class CurlImportTests(unittest.TestCase):
                 )
                 self.assertFalse(result.redirect_requested)
 
+    def test_normalizes_html_escaped_curl_paste_and_keeps_tls_verification(
+        self,
+    ) -> None:
+        command = r"""curl -k -X POST 'https\://example.test/dify/v1/chat-messages' \
+--header 'Authorization: Bearer synthetic-token' \
+--header 'Content-Type: application/json' \
+--data '{\
+&#x20; "inputs":{"userId":"1","kbCodes":"#S1-4#S5-1#"},\
+&#x20; "query": "并网的整体流程是怎么样子的？",\
+&#x20; "response_mode": "blocking",\
+&#x20; "user": "test"\
+}'"""
+
+        result = parse_curl(command)
+
+        step = result.request.steps[0]
+        self.assertEqual(step.url, "https://example.test/dify/v1/chat-messages")
+        self.assertEqual(step.method, "POST")
+        self.assertEqual(
+            step.body.value,
+            {
+                "inputs": {"userId": "1", "kbCodes": "#S1-4#S5-1#"},
+                "query": "并网的整体流程是怎么样子的？",
+                "response_mode": "blocking",
+                "user": "test",
+            },
+        )
+        self.assertEqual(result.credential_refs, ("AUTHORIZATION",))
+        self.assertTrue(
+            any(
+                "certificate verification enabled" in warning
+                for warning in result.warnings
+            )
+        )
+        self.assertTrue(any("backslash" in warning for warning in result.warnings))
+        self.assertNotIn("synthetic-token", repr(result))
+
     def test_records_redirect_intent_without_enabling_request_redirects(self) -> None:
         for option in ("-L", "--location"):
             with self.subTest(option=option):

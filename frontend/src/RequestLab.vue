@@ -6,6 +6,7 @@ const emit = defineEmits(['job-selected'])
 const command = ref('')
 const draft = ref(null)
 const bodyText = ref('')
+const importWarnings = ref([])
 const timeout = ref(30)
 const redirect = ref(false)
 const confirmed = ref(false)
@@ -146,9 +147,10 @@ async function action(name, work, errorTarget = error) {
   }
 }
 
-function startDraft(value, text = '', requestedRedirect = false) {
+function startDraft(value, text = '', requestedRedirect = false, warnings = []) {
   draft.value = value
   bodyText.value = text
+  importWarnings.value = warnings
   redirect.value = requestedRedirect
   secrets.value = {}
   clearBatch()
@@ -168,7 +170,7 @@ function parse() {
     if (parsedBody.kind === 'multipart') text = JSON.stringify(parsedBody.parts, null, 2)
     else if (['json', 'form'].includes(parsedBody.kind)) text = data.body_source
     else if (['text', 'binary'].includes(parsedBody.kind)) text = parsedBody.value
-    startDraft({ ...request, body: { kind: parsedBody.kind } }, text, data.redirect_requested)
+    startDraft({ ...request, body: { kind: parsedBody.kind } }, text, data.redirect_requested, data.warnings ?? [])
     command.value = ''
   })
 }
@@ -318,6 +320,7 @@ function save() {
           <p v-if="!body" class="failed muted">请检查正文格式。</p>
           <p v-if="hasFile" class="failed muted">此 cURL 含文件路径提示。请在任务配置中绑定受管理附件，或删除文件项后调试。</p>
           <p v-if="redirect" class="muted">已识别 cURL 的重定向选项。试发和保存的任务均关闭自动重定向。</p>
+          <p v-for="(warning, index) in importWarnings" :key="index" class="muted" role="status">{{ warning }}</p>
         </fieldset>
         <fieldset v-if="draft.body.kind === 'json' || batchFile" class="lab-block lab-batch" :disabled="!!pending">
           <h3>批量用例</h3>

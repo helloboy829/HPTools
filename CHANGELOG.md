@@ -1,6 +1,19 @@
 # Changelog
 
-## [Unreleased] - 2026-12-05
+## [Unreleased] - 2026-12-10
+
+### Fixed
+
+- Improved cURL import for rich-text copies containing HTML-encoded spaces, an escaped HTTP(S) scheme separator, and backslash-wrapped JSON lines. `-k` / `--insecure` now imports with a visible warning while TLS certificate verification stays enabled.
+- Returned cURL import warnings through the request-lab API and displayed them beside the imported draft.
+
+### Offline trial package
+
+- Prepared a Windows x64 / Python 3.11 package with the optional `tokenizers==0.23.3` runtime and revision-pinned Qwen2.5-7B-Instruct, Qwen3-8B, DeepSeek-V3, and DeepSeek-R1 tokenizer JSON files plus their repository license files. The generated wheelhouse/model assets remain in the local ignored `dist/` package rather than Git.
+
+### Validation
+
+- cURL parser tests: 25 passed; request-lab API tests: 10 passed; Vue production build and isolated `--no-index` installation passed. All four tokenizer assets parsed and produced exact local counts through `TokenizerRegistry`.
 
 ### Local execution delivery
 
